@@ -788,7 +788,7 @@ void CrossPointWebServer::answerDiscovery() const {
   const char* hostname = WiFi.getHostname();
   char message[96];
   const int messageLen = snprintf(message, sizeof(message), "crosspoint (on %s);%u",
-                                  hostname && hostname[0] ? hostname : "crosspoint", static_cast<unsigned>(wsPort));
+                                  hostname && hostname[0] ? hostname : "inkpop", static_cast<unsigned>(wsPort));
   if (messageLen <= 0) return;
   sendto(discoverySocket, message, std::min(static_cast<size_t>(messageLen), sizeof(message) - 1), 0,
          reinterpret_cast<sockaddr*>(&from), fromLen);
