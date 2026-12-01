@@ -19,6 +19,7 @@
 #include <XteinkDetect.h>
 
 #include "EpubReader.h"
+#include "HomeScreen.h"
 #include "Library.h"
 #include "Light.h"
 #include "ReadingSettings.h"
@@ -59,7 +60,7 @@ bool readingEpub = false;  // which reader the Reader screen shows
 inkpop::Light light;
 BatteryMonitor battery;
 
-enum class Screen : uint8_t { Library, Reader, Notice };
+enum class Screen : uint8_t { Home, Library, Reader, Notice };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 // The reading shade (slides up from the bottom while reading). Changes go to
@@ -91,6 +92,12 @@ void showImage(const uint8_t* image) {
 void saveReadingPosition() {
   if (currentBook.length() == 0) return;
   inkpop::savePosition(currentBook.c_str(), readingEpub ? epub.position() : reader.position());
+  // Title, author and progress for the home screen.
+  inkpop::BookCard card;
+  card.title = readingEpub ? epub.title() : (lastBookIndex >= 0 ? library.books()[lastBookIndex].title : String(""));
+  card.author = readingEpub ? epub.author() : String("");
+  card.percent = readingEpub ? epub.percent() : reader.percent();
+  inkpop::saveBookCard(currentBook.c_str(), card);
 }
 
 [[noreturn]] void goToSleep() {
@@ -219,6 +226,35 @@ int findBook(const char* path) {
   return -1;
 }
 
+// ------------------------------------------------------------------- home
+
+const char* batteryText() {
+  static char text[8];
+  uint16_t pct = 0;
+  if (!battery.readPercentageChecked(pct)) return nullptr;
+  snprintf(text, sizeof(text), "%u%%", pct);
+  return text;
+}
+
+bool hasCurrentBook() { return lastBookIndex >= 0; }
+
+void drawHome() {
+  inkpop::HomeView view{};
+  view.battery = batteryText();
+  if (hasCurrentBook()) {
+    const Book& b = library.books()[lastBookIndex];
+    view.bookPath = b.path.c_str();
+    if (!inkpop::loadBookCard(b.path.c_str(), &view.card)) view.card.title = b.title;
+  }
+  inkpop::drawHome(ui, view);
+}
+
+void showHome(bool full = false) {
+  screen = Screen::Home;
+  drawHome();
+  ui.present(full);
+}
+
 void openBook(const Book& b) {
   readingEpub = b.format == BookFormat::Epub;
   inkpop::ReadingPosition saved;
@@ -248,6 +284,10 @@ void openBook(const Book& b) {
   lastBookIndex = findBook(b.path.c_str());
   pageTurns = 0;
   inkpop::saveLastBook(b.path.c_str(), true);
+  // The first time a book opens, keep a small copy of its cover for the home
+  // screen (TXT books get a plain title cover drawn on the fly instead).
+  if (readingEpub && !inkpop::hasThumb(b.path.c_str())) epub.makeThumb(ui);
+  saveReadingPosition();
   screen = Screen::Reader;
   renderBook();
   ui.present(true);
@@ -304,6 +344,8 @@ void scrollPage(int direction) {
 void drawScreenUnderShade() {
   if (screen == Screen::Reader) {
     renderBook();
+  } else if (screen == Screen::Home) {
+    drawHome();
   } else {
     drawLibrary();
   }
@@ -396,7 +438,7 @@ void closeBook() {
   currentBook = "";
   reader.close();
   epub.close();
-  showLibrary(true);
+  showHome(true);
 }
 
 }  // namespace
@@ -430,17 +472,11 @@ void setup() {
   openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
   lastActivity = millis();
 
-  // Go straight back into the book that was open when the reader went to sleep.
+  // Start on the home screen with the book you were reading.
   char last[256];
   bool wasOpen = false;
-  if (inkpop::loadLastBook(last, sizeof(last), &wasOpen)) {
-    lastBookIndex = findBook(last);
-    if (wasOpen && lastBookIndex >= 0) {
-      openBook(library.books()[lastBookIndex]);
-      if (screen == Screen::Reader) return;
-    }
-  }
-  showLibrary(true);
+  if (inkpop::loadLastBook(last, sizeof(last), &wasOpen)) lastBookIndex = findBook(last);
+  showHome(true);
 }
 
 void loop() {
@@ -584,7 +620,11 @@ void loop() {
       } else if (power || input.wasPressed(InputManager::BTN_CONFIRM)) {
         openSelected();
       } else if (home) {
-        backToFolders();
+        if (inFolderList() || !hasFolderList()) {
+          showHome();  // Home from the top of the library goes to the home screen
+        } else {
+          backToFolders();
+        }
       } else if (swiped && swipeEnd.y < swipeStart.y - 60) {
         scrollPage(+1);  // swipe up: further down the list
       } else if (swiped && swipeEnd.y > swipeStart.y + 60) {
@@ -609,6 +649,19 @@ void loop() {
         turnPage(false);
       }
       break;
+
+    case Screen::Home: {
+      inkpop::HomeHit hit = inkpop::HomeHit::None;
+      if (power || right) hit = hasCurrentBook() ? inkpop::HomeHit::Continue : inkpop::HomeHit::Library;
+      else if (left) hit = inkpop::HomeHit::Library;
+      else if (tapped) hit = inkpop::homeHit(ui, hasCurrentBook(), tap.x, tap.y);
+      if (hit == inkpop::HomeHit::Continue) {
+        openBook(library.books()[lastBookIndex]);
+      } else if (hit == inkpop::HomeHit::Library) {
+        showLibrary();
+      }
+      break;
+    }
 
     case Screen::Notice:
       if (left || right || power || home || tapped) showLibrary();

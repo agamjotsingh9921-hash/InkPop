@@ -86,6 +86,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   if (!ready_ && !begin()) return false;
   busy_ = busy;
   title_ = title;
+  path_ = path;
   if (!source_.open(path)) {
     Serial.printf("[inkpop] cannot open %s\n", path);
     return false;
@@ -118,9 +119,10 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     return false;
   }
   findCover();
+  builtin_ = coverHref_ == nullptr ? builtinCoverFor(path) : nullptr;
 
   // Resume at a saved position when there is one.
-  if (start != nullptr && start->a == kCoverPosition && coverHref_ != nullptr) {
+  if (start != nullptr && start->a == kCoverPosition) {
     onCover_ = true;
   } else if (start != nullptr && start->a < book_.spineCount() && loadChapter(start->a) &&
              chapter_.pageCount() > 0) {
@@ -134,7 +136,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     open_ = true;
     return true;
   } else {
-    onCover_ = coverHref_ != nullptr;  // a new book starts at its cover
+    onCover_ = true;  // a new book starts at its cover
   }
   // Load the first chapter that has any pages.
   for (size_t s = firstChapter(); s < book_.spineCount(); ++s) {
@@ -210,6 +212,7 @@ void EpubReader::close() {
   open_ = false;
   onCover_ = false;
   coverHref_ = nullptr;
+  builtin_ = nullptr;
 }
 
 bool EpubReader::layoutChapter(size_t spine) {
@@ -294,14 +297,19 @@ bool coverRow(void* user, uint16_t y, const uint8_t* gray, uint16_t width) {
 
 void EpubReader::renderCover(Ui& ui) {
   ui.clear();
-  const ZipEntry* entry = coverHref_ != nullptr ? book_.zip().find(coverHref_) : nullptr;
+  const freeink::ui::Rect screen{0, 0, ui.width(), ui.height()};
+  if (coverHref_ == nullptr) {
+    // No picture in the book: InkPop's own design, or a plain title cover.
+    if (!drawBuiltinCover(ui, builtin_, screen)) drawPlainCover(ui, screen, title_.c_str(), author().c_str());
+    return;
+  }
+  const ZipEntry* entry = book_.zip().find(coverHref_);
   ImageInfo info;
   scratch_.reset();
   if (entry == nullptr || probeImage(source_, *entry, scratch_, &info) != BookStatus::Ok ||
       info.kind == ImageInfo::Kind::Unknown || info.width == 0 || info.height == 0) {
     Serial.println("[inkpop] cover image unreadable");
-    ui.text(Rect{kMarginX, 340, static_cast<int16_t>(ui.width() - 2 * kMarginX), ui.lineHeight(FontTitle)},
-            title_.c_str(), FontTitle, freeink::ui::TextAlign::Center);
+    drawPlainCover(ui, screen, title_.c_str(), author().c_str());
     return;
   }
   // Fit the whole cover on screen, keeping its shape.
@@ -337,9 +345,10 @@ void EpubReader::render(Ui& ui) {
   } else {
     Serial.printf("[inkpop] cannot read page %u\n", static_cast<unsigned>(page_));
   }
-  char pageInfo[24];
-  snprintf(pageInfo, sizeof(pageInfo), "%u/%u", static_cast<unsigned>(page_ + 1),
-           static_cast<unsigned>(chapter_.pageCount()));
+  // Page numbers count pages in the current chapter, so say so.
+  char pageInfo[40];
+  snprintf(pageInfo, sizeof(pageInfo), "Ch. %u \xC2\xB7 %u/%u", static_cast<unsigned>(spine_ - firstChapter() + 1),
+           static_cast<unsigned>(page_ + 1), static_cast<unsigned>(chapter_.pageCount()));
   drawBookFooter(ui, marginX(), title_.c_str(), pageInfo, percent());
 }
 
@@ -375,11 +384,18 @@ bool EpubReader::prevPage() {
     }
   }
   loadChapter(spine_);
-  if (coverHref_ != nullptr) {  // before the first page comes the cover
-    onCover_ = true;
-    return true;
-  }
-  return false;
+  onCover_ = true;  // before the first page comes the cover
+  return true;
+}
+
+String EpubReader::author() const {
+  if (open_ && book_.metadata().author[0] != '\0') return String(book_.metadata().author);
+  return String(builtinCoverAuthor(builtin_));
+}
+
+void EpubReader::makeThumb(Ui& ui) {
+  renderCover(ui);
+  saveThumbFromScreen(ui, path_.c_str());
 }
 
 ReadingPosition EpubReader::position() const {

@@ -1,0 +1,46 @@
+#pragma once
+// Book covers that don't come from the book file itself:
+//  - InkPop's own designs for the 30 classics that ship on the X4 Pro,
+//    matched by file name (tools/make_covers.py draws them);
+//  - a plain title-and-author cover for any other book without a cover.
+// Also: small cover thumbnails saved per book for the home screen.
+
+#include <WString.h>
+
+#include <cstdint>
+
+#include "Ui.h"
+
+namespace inkpop {
+
+struct BuiltinCover;
+
+// The built-in cover for a book file, or nullptr.
+const BuiltinCover* builtinCoverFor(const char* bookPath);
+const char* builtinCoverAuthor(const BuiltinCover* cover);
+
+// Draws a built-in cover, scaled to fit `area` (logical coordinates).
+bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area);
+
+// Draws a simple cover with the title and author inside `area`.
+void drawPlainCover(Ui& ui, Rect area, const char* title, const char* author);
+
+// Thumbnails: a half-size copy (240x400) of the whole cover screen.
+constexpr int16_t kThumbW = 240;
+constexpr int16_t kThumbH = 400;
+// Saves the cover currently on screen as the thumbnail for `bookPath`.
+void saveThumbFromScreen(Ui& ui, const char* bookPath);
+bool hasThumb(const char* bookPath);
+// Draws the saved thumbnail at (x, y); false if there is none.
+bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y);
+
+// Title, author and progress, saved per book for the home screen.
+struct BookCard {
+  String title;
+  String author;
+  int percent = 0;
+};
+void saveBookCard(const char* bookPath, const BookCard& card);
+bool loadBookCard(const char* bookPath, BookCard* card);
+
+}  // namespace inkpop

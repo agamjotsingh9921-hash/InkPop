@@ -12,6 +12,7 @@
 #include <render/TtfFont.h>
 
 #include "BookIo.h"
+#include "Covers.h"
 #include "ReadingSettings.h"
 #include "Ui.h"
 
@@ -45,6 +46,11 @@ class EpubReader {
   static constexpr uint32_t kFractionFlag = 0x80000000u;
   ReadingPosition position() const;
   int percent() const;  // rough progress through the whole book
+  const String& title() const { return title_; }
+  String author() const;
+  // Draws the cover into the framebuffer and saves it as the home-screen
+  // thumbnail (the caller redraws the screen afterwards).
+  void makeThumb(Ui& ui);
 
  private:
   bool loadChapter(size_t spine);    // opens a chapter's page cache (laying it out if needed)
@@ -87,6 +93,8 @@ class EpubReader {
   size_t spine_ = 0;
   uint32_t page_ = 0;
   const char* coverHref_ = nullptr;  // cover image inside the book, if any
+  const BuiltinCover* builtin_ = nullptr;  // InkPop's design for a shipped classic
+  String path_;
   bool onCover_ = false;             // showing the cover page
 };
 

@@ -1,0 +1,218 @@
+#include "Covers.h"
+
+#include <Arduino.h>
+#include <SDCardManager.h>
+#include <epub/MinizConfig.h>
+
+#include <cstring>
+
+#include "BookIo.h"
+#include "generated/BuiltinCovers.h"
+
+namespace inkpop {
+namespace {
+
+constexpr size_t kCoverBytes = kBuiltinCoverW / 8 * kBuiltinCoverH;  // 1 bit per pixel
+constexpr size_t kThumbBytes = kThumbW / 8 * kThumbH;
+
+// Logical portrait (lx, ly) -> panel framebuffer bit (panel is landscape).
+inline void setPixel(Ui& ui, int16_t lx, int16_t ly, bool black) {
+  if (lx < 0 || ly < 0 || lx >= ui.width() || ly >= ui.height()) return;
+  const int16_t px = ly;
+  const int16_t py = static_cast<int16_t>(ui.panelHeight() - 1 - lx);
+  uint8_t& byte = ui.framebuffer()[py * ui.panelWidthBytes() + px / 8];
+  const uint8_t mask = static_cast<uint8_t>(0x80 >> (px % 8));
+  byte = black ? static_cast<uint8_t>(byte & ~mask) : static_cast<uint8_t>(byte | mask);
+}
+
+inline bool getPixel(Ui& ui, int16_t lx, int16_t ly) {  // true = black
+  const int16_t px = ly;
+  const int16_t py = static_cast<int16_t>(ui.panelHeight() - 1 - lx);
+  return (ui.framebuffer()[py * ui.panelWidthBytes() + px / 8] & (0x80 >> (px % 8))) == 0;
+}
+
+// Stem of a path: "/Books/003_frankenstein.epub" -> "003_frankenstein".
+void stemOf(const char* path, char* out, size_t cap) {
+  const char* slash = strrchr(path, '/');
+  const char* name = slash != nullptr ? slash + 1 : path;
+  const char* dot = strrchr(name, '.');
+  size_t n = dot != nullptr ? static_cast<size_t>(dot - name) : strlen(name);
+  if (n >= cap) n = cap - 1;
+  memcpy(out, name, n);
+  out[n] = '\0';
+}
+
+void cardPath(const char* bookPath, const char* ext, char* out, size_t cap) {
+  snprintf(out, cap, "/.inkpop/pos/%08lx.%s", static_cast<unsigned long>(pathId(bookPath)), ext);
+}
+
+}  // namespace
+
+const BuiltinCover* builtinCoverFor(const char* bookPath) {
+  char stem[96];
+  stemOf(bookPath, stem, sizeof(stem));
+  for (const BuiltinCover& c : kBuiltinCovers) {
+    if (strcasecmp(c.stem, stem) == 0) return &c;
+  }
+  return nullptr;
+}
+
+const char* builtinCoverAuthor(const BuiltinCover* cover) { return cover != nullptr ? cover->author : ""; }
+
+bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
+  if (cover == nullptr) return false;
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kCoverBytes));
+  if (bits == nullptr) return false;
+  const size_t n = tinfl_decompress_mem_to_mem(bits, kCoverBytes, kBuiltinCoverData + cover->offset, cover->size,
+                                               TINFL_FLAG_PARSE_ZLIB_HEADER);
+  if (n != kCoverBytes) {
+    Serial.printf("[inkpop] built-in cover %s unpacked %u bytes\n", cover->stem, static_cast<unsigned>(n));
+    freeLarge(bits);
+    return false;
+  }
+  // Fit, keeping the cover's shape, and center in `area`.
+  int32_t w = area.width, h = static_cast<int32_t>(kBuiltinCoverH) * area.width / kBuiltinCoverW;
+  if (h > area.height) {
+    h = area.height;
+    w = static_cast<int32_t>(kBuiltinCoverW) * area.height / kBuiltinCoverH;
+  }
+  const int16_t x0 = static_cast<int16_t>(area.x + (area.width - w) / 2);
+  const int16_t y0 = static_cast<int16_t>(area.y + (area.height - h) / 2);
+  constexpr int kRowBytes = kBuiltinCoverW / 8;
+  for (int32_t y = 0; y < h; ++y) {
+    const int32_t sy = y * kBuiltinCoverH / h;
+    const uint8_t* row = bits + sy * kRowBytes;
+    for (int32_t x = 0; x < w; ++x) {
+      const int32_t sx = x * kBuiltinCoverW / w;
+      const bool white = row[sx / 8] & (0x80 >> (sx % 8));
+      setPixel(ui, static_cast<int16_t>(x0 + x), static_cast<int16_t>(y0 + y), !white);
+    }
+  }
+  freeLarge(bits);
+  return true;
+}
+
+void drawPlainCover(Ui& ui, Rect area, const char* title, const char* author) {
+  ui.fill(area, Color::White);
+  const int16_t inset = static_cast<int16_t>(area.width / 16);
+  const Rect frame{static_cast<int16_t>(area.x + inset), static_cast<int16_t>(area.y + inset),
+                   static_cast<int16_t>(area.width - 2 * inset), static_cast<int16_t>(area.height - 2 * inset)};
+  ui.canvas().stroke(frame, Paint::solid(Color::Black), 3);
+  ui.canvas().stroke(Rect{static_cast<int16_t>(frame.x + 8), static_cast<int16_t>(frame.y + 8),
+                          static_cast<int16_t>(frame.width - 16), static_cast<int16_t>(frame.height - 16)},
+                     Paint::solid(Color::Black), 1);
+
+  // Title: big, wrapped, centered in the upper half; author below a rule.
+  const bool small = area.width < 300;
+  const Font titleFont = small ? FontUi : FontTitle;
+  TextStyle style;
+  style.font = titleFont;
+  style.align = TextAlign::Center;
+  style.maxLines = 4;
+  const int16_t textW = static_cast<int16_t>(frame.width - 40);
+  const int16_t titleH = static_cast<int16_t>(ui.lineHeight(titleFont) * 4);
+  const Rect titleRect{static_cast<int16_t>(frame.x + 20), static_cast<int16_t>(frame.y + frame.height / 4), textW,
+                       titleH};
+  ui.canvas().text(titleRect, title, style);
+  const int16_t ruleY = static_cast<int16_t>(titleRect.y + titleH + 10);
+  ui.hline(static_cast<int16_t>(area.x + area.width / 2 - 30), ruleY, 60, 2);
+  if (author != nullptr && author[0] != '\0') {
+    ui.text(Rect{static_cast<int16_t>(frame.x + 20), static_cast<int16_t>(ruleY + 14), textW, ui.lineHeight(FontSmall)},
+            author, FontSmall, TextAlign::Center);
+  }
+}
+
+void saveThumbFromScreen(Ui& ui, const char* bookPath) {
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
+  if (bits == nullptr) return;
+  memset(bits, 0xFF, kThumbBytes);
+  // Half size: each thumbnail pixel covers 4 screen pixels. Their darkness
+  // (0..4 black) is re-dithered with a 2x2 pattern so grays stay gray.
+  static constexpr uint8_t kBayer[2][2] = {{0, 2}, {3, 1}};
+  for (int16_t y = 0; y < kThumbH; ++y) {
+    for (int16_t x = 0; x < kThumbW; ++x) {
+      const int16_t sx = static_cast<int16_t>(x * 2), sy = static_cast<int16_t>(y * 2);
+      const int black = getPixel(ui, sx, sy) + getPixel(ui, sx + 1, sy) + getPixel(ui, sx, sy + 1) +
+                        getPixel(ui, sx + 1, sy + 1);
+      if (black > kBayer[y % 2][x % 2]) bits[y * (kThumbW / 8) + x / 8] &= static_cast<uint8_t>(~(0x80 >> (x % 8)));
+    }
+  }
+  if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
+  if (f) {
+    f.write(bits, kThumbBytes);
+    f.close();
+  } else {
+    Serial.printf("[inkpop] cannot write thumbnail %s\n", path);
+  }
+  freeLarge(bits);
+}
+
+bool hasThumb(const char* bookPath) {
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  return SdMan.exists(path);
+}
+
+bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y) {
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
+  if (bits == nullptr) {
+    f.close();
+    return false;
+  }
+  const int n = f.read(bits, kThumbBytes);
+  f.close();
+  if (n != static_cast<int>(kThumbBytes)) {
+    freeLarge(bits);
+    return false;
+  }
+  for (int16_t ty = 0; ty < kThumbH; ++ty) {
+    for (int16_t tx = 0; tx < kThumbW; ++tx) {
+      const bool white = bits[ty * (kThumbW / 8) + tx / 8] & (0x80 >> (tx % 8));
+      setPixel(ui, static_cast<int16_t>(x + tx), static_cast<int16_t>(y + ty), !white);
+    }
+  }
+  freeLarge(bits);
+  return true;
+}
+
+void saveBookCard(const char* bookPath, const BookCard& card) {
+  if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
+  char path[48];
+  cardPath(bookPath, "inf", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
+  if (!f) return;
+  char text[400];
+  const int n = snprintf(text, sizeof(text), "%s\n%s\n%d\n", card.title.c_str(), card.author.c_str(), card.percent);
+  f.write(reinterpret_cast<const uint8_t*>(text), static_cast<size_t>(n > 0 ? n : 0));
+  f.close();
+}
+
+bool loadBookCard(const char* bookPath, BookCard* card) {
+  char path[48];
+  cardPath(bookPath, "inf", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  char text[400];
+  const int n = f.read(text, sizeof(text) - 1);
+  f.close();
+  if (n <= 0) return false;
+  text[n] = '\0';
+  char* line2 = strchr(text, '\n');
+  if (line2 == nullptr) return false;
+  *line2++ = '\0';
+  char* line3 = strchr(line2, '\n');
+  if (line3 != nullptr) *line3++ = '\0';
+  card->title = text;
+  card->author = line2;
+  card->percent = line3 != nullptr ? atoi(line3) : 0;
+  return true;
+}
+
+}  // namespace inkpop
