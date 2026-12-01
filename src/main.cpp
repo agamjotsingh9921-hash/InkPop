@@ -217,7 +217,12 @@ void openBook(const Book& b) {
   inkpop::ReadingPosition saved;
   bool resume = inkpop::loadPosition(b.path.c_str(), &saved);
   inkpop::CrossInkPosition old;
-  if (!resume && readingEpub && inkpop::importCrossInkPosition(b.path.c_str(), &old)) {
+  // InkPop's own position only counts if you've actually started reading here;
+  // a position still on the cover or the opening page lets CrossInk's win.
+  const bool barelyStarted = resume && readingEpub &&
+                             (saved.a == inkpop::EpubReader::kCoverPosition || (saved.a <= 1 && saved.b < 200));
+  if ((!resume || barelyStarted) && readingEpub && inkpop::importCrossInkPosition(b.path.c_str(), &old) &&
+      (!resume || saved.a == inkpop::EpubReader::kCoverPosition || old.spine > saved.a)) {
     // First time in InkPop: continue where CrossInk left off (same chapter,
     // same share of the chapter; page layouts differ between the two).
     saved.a = old.spine;
