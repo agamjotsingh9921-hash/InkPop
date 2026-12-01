@@ -218,7 +218,8 @@
   "author": "H. G. Wells",
   "file": "The War of the Worlds by Henrique Alvim Corrêa, original graphic 15.jpg",
   "short_credit": "Illustration: Henrique Alvim Correa, 1906",
-  "mode": "tone"
+  "mode": "tone",
+  "gamma": 1.5
  },
  {
   "stem": "022_the_invisible_man",
@@ -226,7 +227,13 @@
   "author": "H. G. Wells",
   "file": "Wells Strimpl - L'homme invisible.jpg",
   "short_credit": "From a 1912 illustrated edition",
-  "mode": "line"
+  "mode": "line",
+  "crop": [
+   0.17,
+   0.34,
+   0.83,
+   0.89
+  ]
  },
  {
   "stem": "023_flatland",
@@ -282,6 +289,14 @@
   "author": "Jack London",
   "file": "The Call of the Wild (1903) p. 85 With the aurora borealis.jpg",
   "short_credit": "From the 1903 first edition",
+  "mode": "tone"
+ },
+ {
+  "stem": "030_heart_of_darkness",
+  "title": "Heart of Darkness",
+  "author": "Joseph Conrad",
+  "file": "A.B.M.U. Congo steamer 'Peace', c. 1890.jpg",
+  "short_credit": "Photograph: a Congo river steamer, c. 1890",
   "mode": "tone"
  }
 ]
