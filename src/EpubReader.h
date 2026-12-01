@@ -12,6 +12,7 @@
 #include <render/TtfFont.h>
 
 #include "BookIo.h"
+#include "ReadingSettings.h"
 #include "Ui.h"
 
 namespace inkpop {
@@ -23,6 +24,9 @@ class EpubReader {
   using BusyCallback = void (*)(const char* message, int percent);
 
   bool begin();  // once at startup: allocates memory and loads the fonts
+  // Text size, margins, spacing, font and alignment for books opened after
+  // this call (reopen the current book to apply them to it).
+  void setSettings(const ReadingSettings& settings);
   // `start` (optional) is a position saved earlier with position().
   bool open(const char* path, const String& title, BusyCallback busy, const ReadingPosition* start = nullptr);
   void close();
@@ -70,9 +74,12 @@ class EpubReader {
   freeink::book::Arena bookArena_;
   freeink::book::Arena scratch_;
   freeink::book::Arena indexArena_;
-  freeink::book::Arena glyphArenas_[4];
-  freeink::book::TtfFont faces_[4];
-  freeink::book::FontChain fonts_;
+  freeink::book::Arena glyphArenas_[8];
+  freeink::book::TtfFont faces_[8];   // serif regular/bold/italic/bold-italic, then sans
+  freeink::book::FontChain fonts_[2];  // [0] serif, [1] sans
+  ReadingSettings settings_;
+  freeink::book::FontChain& activeFonts() { return fonts_[settings_.sans ? 1 : 0]; }
+  int16_t marginX() const { return settings_.marginPx(); }
   freeink::book::LayoutParams params_;
   uint32_t generation_ = 0;
 

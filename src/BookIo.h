@@ -19,8 +19,14 @@ class SdBookSource : public freeink::book::BookSource {
   uint64_t size() const override { return size_; }
 
  private:
+  // Book data is read through a 32 KB window: the engine asks for many small
+  // pieces in a row, and one large SD read is much faster than many tiny ones.
+  static constexpr uint32_t kWindow = 32 * 1024;
   FsFile file_;
   uint64_t size_ = 0;
+  uint8_t* window_ = nullptr;  // PSRAM, allocated once
+  uint64_t windowStart_ = 0;
+  uint32_t windowLen_ = 0;
 };
 
 // Cache files live in one folder per book, e.g. /.inkpop/1a2b3c4d/.
@@ -41,6 +47,12 @@ class SdCacheStorage : public freeink::book::CacheStorage {
   const char* path(const char* name);
   bool openForRead(const char* name);
 
+  bool flushWrite();
+
+  // Page caches are written through a 32 KB buffer for the same reason.
+  static constexpr uint32_t kWriteBuffer = 32 * 1024;
+  uint8_t* writeBuf_ = nullptr;  // PSRAM, allocated once
+  uint32_t writeLen_ = 0;
   char folder_[64] = {0};
   char path_[160] = {0};
   char readName_[96] = {0};  // name of the file held open in readFile_
@@ -77,8 +89,9 @@ bool importCrossInkPosition(const char* bookPath, CrossInkPosition* out);
 void* allocLarge(size_t bytes);
 void freeLarge(void* p);
 
-// The embedded book typeface (Liberation Serif), one face per style.
+// The embedded book typefaces (Liberation Serif and Liberation Sans), one face
+// per style.
 enum class FaceStyle : uint8_t { Regular, Bold, Italic, BoldItalic };
-bool bookFace(FaceStyle style, const uint8_t** data, uint32_t* len);
+bool bookFace(FaceStyle style, bool sans, const uint8_t** data, uint32_t* len);
 
 }  // namespace inkpop

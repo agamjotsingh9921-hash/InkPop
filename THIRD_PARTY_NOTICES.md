@@ -33,8 +33,8 @@ The firmware embeds bitmap versions of these fonts (generated into `src/fonts/`)
 
 - **Inter** (menus and titles), Copyright 2016 The Inter Project Authors.
   SIL Open Font License 1.1: https://openfontlicense.org
-- **Liberation Serif** (EPUB text; embedded as TrueType files from `assets/fonts/`),
+- **Liberation Serif and Liberation Sans** (EPUB text; embedded as TrueType files from `assets/fonts/`),
   Copyright (c) 2012 Red Hat, Inc. SIL Open Font License 1.1; full text in
-  `assets/fonts/LICENSE-LiberationSerif.txt`.
+  `assets/fonts/LICENSE-Liberation.txt`.
 - **DejaVu Serif** (TXT text), Copyright Bitstream, Inc. and DejaVu changes in
   the public domain. Bitstream Vera Fonts license: https://dejavu-fonts.github.io/License.html

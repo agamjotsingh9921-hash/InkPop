@@ -21,6 +21,7 @@
 #include "EpubReader.h"
 #include "Library.h"
 #include "Light.h"
+#include "ReadingSettings.h"
 #include "LibraryScreen.h"
 #include "TxtReader.h"
 #include "Ui.h"
@@ -61,6 +62,12 @@ BatteryMonitor battery;
 enum class Screen : uint8_t { Library, Reader, Notice };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
+// The reading shade (slides up from the bottom while reading). Changes go to
+// `draft` and are applied when it closes, since applying means re-preparing.
+inkpop::ReadingSettings settings;
+inkpop::ReadingSettings draft;
+bool readingShadeOpen = false;
+inkpop::ReadingHit readingDrag = inkpop::ReadingHit::None;
 // Bar being dragged in the light shade (None when no finger is on a bar).
 inkpop::ShadeHit dragging = inkpop::ShadeHit::None;
 int dragValue = -1;
@@ -309,6 +316,59 @@ void showShade() {
   ui.present();
 }
 
+void showReadingShade() {
+  readingShadeOpen = true;
+  drawScreenUnderShade();
+  inkpop::drawReadingShade(ui, draft);
+  ui.present();
+}
+
+void closeReadingShade() {
+  readingShadeOpen = false;
+  readingDrag = inkpop::ReadingHit::None;
+  if (draft == settings) {
+    drawScreenUnderShade();
+    ui.present();
+    return;
+  }
+  settings = draft;
+  settings.save();
+  epub.setSettings(settings);
+  // Reopen the book with the new look, on the same sentence.
+  if (screen == Screen::Reader && readingEpub && epub.isOpen()) {
+    const inkpop::ReadingPosition pos = epub.position();
+    const int idx = lastBookIndex;
+    epub.close();
+    if (idx >= 0) {
+      const Book& b = library.books()[idx];
+      if (epub.open(b.path.c_str(), b.title, showBusy, &pos)) {
+        renderBook();
+        ui.present(true);
+        return;
+      }
+    }
+    showNotice("Couldn't reopen the book");
+    return;
+  }
+  drawScreenUnderShade();
+  ui.present();
+}
+
+// Applies a tap or drag on the reading shade to the draft settings.
+void applyReadingHit(inkpop::ReadingHit hit, int value) {
+  using inkpop::ReadingHit;
+  switch (hit) {
+    case ReadingHit::TextSize: draft.textSize = static_cast<uint8_t>(value); break;
+    case ReadingHit::Margins: draft.margins = static_cast<uint8_t>(value); break;
+    case ReadingHit::LineSpacing: draft.lineSpacing = static_cast<uint8_t>(value); break;
+    case ReadingHit::Serif: draft.sans = false; break;
+    case ReadingHit::Sans: draft.sans = true; break;
+    case ReadingHit::Justify: draft.justify = true; break;
+    case ReadingHit::Left: draft.justify = false; break;
+    default: break;
+  }
+}
+
 void closeShade() {
   shadeOpen = false;
   drawScreenUnderShade();
@@ -364,6 +424,8 @@ void setup() {
     Serial.println("[inkpop] no framebuffer");
     return;
   }
+  settings.load();
+  epub.setSettings(settings);
   library.scan();
   openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
   lastActivity = millis();
@@ -401,6 +463,44 @@ void loop() {
   const bool swiped = input.wasSwipe(sx, sy, ex, ey);
   const freeink::ui::Point swipeStart = swiped ? ui.touchToCanvas(sx, sy) : freeink::ui::Point{};
   const freeink::ui::Point swipeEnd = swiped ? ui.touchToCanvas(ex, ey) : freeink::ui::Point{};
+
+  // The reading shade (bottom) takes input first while it's open.
+  if (readingShadeOpen) {
+    using inkpop::ReadingHit;
+    float px = 0, py = 0;
+    if (input.wasTouchPressedAt(px, py)) {
+      const freeink::ui::Point p = ui.touchToCanvas(px, py);
+      const inkpop::ReadingTap hit = inkpop::readingShadeHit(ui, p.x, p.y);
+      if (hit.hit == ReadingHit::TextSize || hit.hit == ReadingHit::Margins || hit.hit == ReadingHit::LineSpacing) {
+        readingDrag = hit.hit;
+        applyReadingHit(hit.hit, hit.value);
+      }
+    }
+    if (readingDrag != ReadingHit::None) {
+      float hx = 0, hy = 0;
+      if (input.isTouchHeldAt(hx, hy)) {
+        applyReadingHit(readingDrag, inkpop::readingSliderValue(ui, ui.touchToCanvas(hx, hy).x));
+      } else {
+        readingDrag = ReadingHit::None;  // finger lifted: show the new value
+        showReadingShade();
+      }
+      delay(10);
+      return;
+    }
+    if (power || home || (swiped && swipeEnd.y > swipeStart.y + 40)) {
+      closeReadingShade();
+    } else if (tapped) {
+      const inkpop::ReadingTap hit = inkpop::readingShadeHit(ui, tap.x, tap.y);
+      if (hit.hit == ReadingHit::Done || hit.hit == ReadingHit::Outside) {
+        closeReadingShade();
+      } else if (hit.hit != ReadingHit::None) {
+        applyReadingHit(hit.hit, hit.value);
+        showReadingShade();
+      }
+    }
+    delay(10);
+    return;
+  }
 
   // The light shade sits on top of the library or reader and takes input first.
   if (shadeOpen) {
@@ -460,6 +560,12 @@ void loop() {
         case inkpop::ShadeHit::Warmth: light.setWarmth(hit.value); showShade(); break;
       }
     }
+    delay(10);
+    return;
+  }
+  if (swiped && screen == Screen::Reader && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
+    draft = settings;
+    showReadingShade();
     delay(10);
     return;
   }

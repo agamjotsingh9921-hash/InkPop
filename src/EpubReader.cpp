@@ -11,10 +11,9 @@ namespace {
 
 using namespace freeink::book;
 
-constexpr int16_t kMarginX = 26;
+constexpr int16_t kMarginX = 26;  // cover-title fallback only; pages use the margin setting
 constexpr int16_t kMarginTop = 24;
 constexpr int16_t kFooterH = kBookFooterH;
-constexpr uint16_t kBodySizePx = 26;
 // Changes whenever the embedded fonts change, so old cached layouts rebuild.
 constexpr uint32_t kFontFingerprint = 0x1B5E0001;
 
@@ -44,33 +43,42 @@ bool EpubReader::begin() {
   const FaceStyle styles[4] = {FaceStyle::Regular, FaceStyle::Bold, FaceStyle::Italic, FaceStyle::BoldItalic};
   const uint8_t flags[4] = {freeink::font::StyleNone, freeink::font::StyleBold, freeink::font::StyleItalic,
                             static_cast<uint8_t>(freeink::font::StyleBold | freeink::font::StyleItalic)};
-  for (int i = 0; i < 4; ++i) {
-    const uint8_t* data = nullptr;
-    uint32_t len = 0;
-    void* mem = allocLarge(kGlyphArena);
-    if (mem == nullptr || !bookFace(styles[i], &data, &len)) {
-      Serial.printf("[inkpop] book font %d unavailable\n", i);
-      return false;
+  for (int f = 0; f < 2; ++f) {  // serif, then sans
+    for (int i = 0; i < 4; ++i) {
+      const int k = f * 4 + i;
+      const uint8_t* data = nullptr;
+      uint32_t len = 0;
+      void* mem = allocLarge(kGlyphArena);
+      if (mem == nullptr || !bookFace(styles[i], f == 1, &data, &len)) {
+        Serial.printf("[inkpop] book font %d unavailable\n", k);
+        return false;
+      }
+      glyphArenas_[k].init(mem, kGlyphArena);
+      if (!faces_[k].init(data, len, glyphArenas_[k])) {
+        Serial.printf("[inkpop] book font %d failed to load\n", k);
+        return false;
+      }
+      fonts_[f].add(&faces_[k], flags[i]);
     }
-    glyphArenas_[i].init(mem, kGlyphArena);
-    if (!faces_[i].init(data, len, glyphArenas_[i])) {
-      Serial.printf("[inkpop] book font %d failed to load\n", i);
-      return false;
-    }
-    fonts_.add(&faces_[i], flags[i]);
   }
 
   params_.pageWidth = 480;  // portrait, as the reader is held
   params_.pageHeight = 800;
-  params_.marginLeft = kMarginX;
-  params_.marginRight = kMarginX;
   params_.marginTop = kMarginTop;
   params_.marginBottom = kFooterH + 8;
-  params_.baseSizePx = kBodySizePx;
-  params_.defaultAlign = freeink::book::TextAlign::Justify;
-  params_.font = &fonts_;
   ready_ = true;
+  setSettings(settings_);
   return true;
+}
+
+void EpubReader::setSettings(const ReadingSettings& settings) {
+  settings_ = settings;
+  params_.marginLeft = settings_.marginPx();
+  params_.marginRight = settings_.marginPx();
+  params_.baseSizePx = settings_.bodySizePx();
+  params_.lineSpacingPct = settings_.lineSpacingPct();
+  params_.defaultAlign = settings_.justify ? freeink::book::TextAlign::Justify : freeink::book::TextAlign::Left;
+  params_.font = &activeFonts();
 }
 
 bool EpubReader::open(const char* path, const String& title, BusyCallback busy, const ReadingPosition* start) {
@@ -92,7 +100,8 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   }
   if (book_.metadata().title[0] != '\0') title_ = book_.metadata().title;
   params_.language = book_.metadata().language[0] != '\0' ? book_.metadata().language : "en";
-  generation_ = layoutGenerationHash(params_, kFontFingerprint);
+  // The font choice is part of the layout; the other settings are in params_.
+  generation_ = layoutGenerationHash(params_, kFontFingerprint ^ (settings_.sans ? 0x5A45u : 0u));
 
   char folder[40];
   snprintf(folder, sizeof(folder), "/.inkpop/%08lx", static_cast<unsigned long>(bookId(path, source_.size())));
@@ -160,7 +169,7 @@ bool EpubReader::prepareBook() {
   for (size_t s = 0; s < total; ++s) {
     if (chapterCached(s)) continue;
     const int pct = static_cast<int>((done * 100) / todo);
-    if (busy_ != nullptr && (shown < 0 || pct - shown >= 10)) {  // e-ink is slow: update every 10%
+    if (busy_ != nullptr && (shown < 0 || pct - shown >= 25)) {  // each e-ink redraw costs time: update every 25%
       busy_("Preparing book...", pct);
       shown = pct;
     }
@@ -323,7 +332,7 @@ void EpubReader::render(Ui& ui) {
     // rotates into it the same way the canvas does (portrait = 90 degrees CW).
     const FrameTarget frame{ui.framebuffer(), ui.panelWidth(), ui.panelHeight(), ui.panelWidthBytes(),
                             FrameFormat::Mono1Dithered, FrameRotation::Portrait};
-    const BookStatus rs = PageRenderer::render(page, fonts_, source_, book_.zip(), scratch_, frame);
+    const BookStatus rs = PageRenderer::render(page, activeFonts(), source_, book_.zip(), scratch_, frame);
     if (rs != BookStatus::Ok) Serial.printf("[inkpop] page render: %s\n", bookStatusName(rs));
   } else {
     Serial.printf("[inkpop] cannot read page %u\n", static_cast<unsigned>(page_));
@@ -331,7 +340,7 @@ void EpubReader::render(Ui& ui) {
   char pageInfo[24];
   snprintf(pageInfo, sizeof(pageInfo), "%u/%u", static_cast<unsigned>(page_ + 1),
            static_cast<unsigned>(chapter_.pageCount()));
-  drawBookFooter(ui, kMarginX, title_.c_str(), pageInfo, percent());
+  drawBookFooter(ui, marginX(), title_.c_str(), pageInfo, percent());
 }
 
 bool EpubReader::nextPage() {

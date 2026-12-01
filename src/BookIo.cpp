@@ -15,17 +15,38 @@ bool SdBookSource::open(const char* path) {
   close();
   if (!SdMan.openFileForRead("EPUB", path, file_)) return false;
   size_ = file_.fileSize();
+  if (window_ == nullptr) window_ = static_cast<uint8_t*>(allocLarge(kWindow));
+  windowLen_ = 0;
   return true;
 }
 
 void SdBookSource::close() {
   if (file_) file_.close();
   size_ = 0;
+  windowLen_ = 0;
 }
 
 int32_t SdBookSource::readAt(uint64_t offset, void* dst, uint32_t len) {
-  if (!file_ || !file_.seekSet(offset)) return -1;
-  return static_cast<int32_t>(file_.read(dst, len));
+  if (!file_) return -1;
+  // Big reads, or no window memory: read straight from the card.
+  if (window_ == nullptr || len >= kWindow / 2) {
+    if (!file_.seekSet(offset)) return -1;
+    return static_cast<int32_t>(file_.read(dst, len));
+  }
+  if (offset >= size_) return 0;
+  // Refill the window when the request isn't fully inside it.
+  if (offset < windowStart_ || offset + len > windowStart_ + windowLen_) {
+    const uint64_t start = offset & ~static_cast<uint64_t>(511);  // whole SD sectors
+    if (!file_.seekSet(start)) return -1;
+    const int n = file_.read(window_, kWindow);
+    if (n <= 0) return -1;
+    windowStart_ = start;
+    windowLen_ = static_cast<uint32_t>(n);
+  }
+  const uint64_t avail = windowStart_ + windowLen_ - offset;
+  const uint32_t n = static_cast<uint32_t>(len < avail ? len : avail);
+  memcpy(dst, window_ + (offset - windowStart_), n);
+  return static_cast<int32_t>(n);
 }
 
 // ----------------------------------------------------------- cache storage
@@ -89,16 +110,38 @@ bool SdCacheStorage::beginWrite(const char* name) {
   }
   writeFile_ = SdMan.open(path(name), O_WRONLY | O_CREAT | O_TRUNC);
   if (!writeFile_) Serial.printf("[inkpop] cannot write %s\n", path_);
+  if (writeBuf_ == nullptr) writeBuf_ = static_cast<uint8_t*>(allocLarge(kWriteBuffer));
+  writeLen_ = 0;
   return static_cast<bool>(writeFile_);
 }
 
+bool SdCacheStorage::flushWrite() {
+  if (writeLen_ == 0) return true;
+  const bool ok = writeFile_.write(writeBuf_, writeLen_) == writeLen_;
+  writeLen_ = 0;
+  return ok;
+}
+
 bool SdCacheStorage::write(const void* data, uint32_t len) {
-  return writeFile_ && writeFile_.write(static_cast<const uint8_t*>(data), len) == len;
+  if (!writeFile_) return false;
+  if (writeBuf_ == nullptr) return writeFile_.write(static_cast<const uint8_t*>(data), len) == len;
+  const uint8_t* p = static_cast<const uint8_t*>(data);
+  while (len > 0) {
+    const uint32_t room = kWriteBuffer - writeLen_;
+    const uint32_t n = len < room ? len : room;
+    memcpy(writeBuf_ + writeLen_, p, n);
+    writeLen_ += n;
+    p += n;
+    len -= n;
+    if (writeLen_ == kWriteBuffer && !flushWrite()) return false;
+  }
+  return true;
 }
 
 bool SdCacheStorage::endWrite() {
   if (!writeFile_) return false;
-  const bool ok = writeFile_.sync();
+  bool ok = flushWrite();
+  ok = writeFile_.sync() && ok;
   writeFile_.close();
   return ok;
 }
@@ -307,26 +350,28 @@ void freeLarge(void* p) { free(p); }
 
 #if defined(ESP_PLATFORM)
 // Embedded by PlatformIO (board_build.embed_files in platformio.ini).
-extern const uint8_t regular_start[] asm("_binary_assets_fonts_LiberationSerif_Regular_ttf_start");
-extern const uint8_t regular_end[] asm("_binary_assets_fonts_LiberationSerif_Regular_ttf_end");
-extern const uint8_t bold_start[] asm("_binary_assets_fonts_LiberationSerif_Bold_ttf_start");
-extern const uint8_t bold_end[] asm("_binary_assets_fonts_LiberationSerif_Bold_ttf_end");
-extern const uint8_t italic_start[] asm("_binary_assets_fonts_LiberationSerif_Italic_ttf_start");
-extern const uint8_t italic_end[] asm("_binary_assets_fonts_LiberationSerif_Italic_ttf_end");
-extern const uint8_t bolditalic_start[] asm("_binary_assets_fonts_LiberationSerif_BoldItalic_ttf_start");
-extern const uint8_t bolditalic_end[] asm("_binary_assets_fonts_LiberationSerif_BoldItalic_ttf_end");
+#define INKPOP_FONT(var, file)                                             \
+  extern const uint8_t var##_start[] asm("_binary_assets_fonts_" file "_ttf_start"); \
+  extern const uint8_t var##_end[] asm("_binary_assets_fonts_" file "_ttf_end");
+INKPOP_FONT(serif_r, "LiberationSerif_Regular")
+INKPOP_FONT(serif_b, "LiberationSerif_Bold")
+INKPOP_FONT(serif_i, "LiberationSerif_Italic")
+INKPOP_FONT(serif_bi, "LiberationSerif_BoldItalic")
+INKPOP_FONT(sans_r, "LiberationSans_Regular")
+INKPOP_FONT(sans_b, "LiberationSans_Bold")
+INKPOP_FONT(sans_i, "LiberationSans_Italic")
+INKPOP_FONT(sans_bi, "LiberationSans_BoldItalic")
+#undef INKPOP_FONT
 
-bool bookFace(FaceStyle style, const uint8_t** data, uint32_t* len) {
-  const uint8_t* s = regular_start;
-  const uint8_t* e = regular_end;
-  switch (style) {
-    case FaceStyle::Regular: break;
-    case FaceStyle::Bold: s = bold_start; e = bold_end; break;
-    case FaceStyle::Italic: s = italic_start; e = italic_end; break;
-    case FaceStyle::BoldItalic: s = bolditalic_start; e = bolditalic_end; break;
-  }
-  *data = s;
-  *len = static_cast<uint32_t>(e - s);
+bool bookFace(FaceStyle style, bool sans, const uint8_t** data, uint32_t* len) {
+  const uint8_t* const starts[2][4] = {{serif_r_start, serif_b_start, serif_i_start, serif_bi_start},
+                                       {sans_r_start, sans_b_start, sans_i_start, sans_bi_start}};
+  const uint8_t* const ends[2][4] = {{serif_r_end, serif_b_end, serif_i_end, serif_bi_end},
+                                     {sans_r_end, sans_b_end, sans_i_end, sans_bi_end}};
+  const int f = sans ? 1 : 0;
+  const int i = static_cast<int>(style);
+  *data = starts[f][i];
+  *len = static_cast<uint32_t>(ends[f][i] - starts[f][i]);
   return *len > 0;
 }
 #endif
