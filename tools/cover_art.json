@@ -158,11 +158,12 @@
   "short_credit": "Illustration: George Gibbs, 1908 cover",
   "mode": "tone",
   "crop": [
-   0.22,
-   0.17,
-   0.78,
-   0.62
-  ]
+   0.3,
+   0.23,
+   0.7,
+   0.535
+  ],
+  "gamma": 1.6
  },
  {
   "stem": "016_the_secret_garden",
@@ -176,7 +177,8 @@
    0.14,
    0.82,
    0.84
-  ]
+  ],
+  "gamma": 1.35
  },
  {
   "stem": "017_the_wonderful_wizard_of_oz",
@@ -203,12 +205,28 @@
   "mode": "tone"
  },
  {
+  "stem": "020_the_time_machine",
+  "title": "The Time Machine",
+  "author": "H. G. Wells",
+  "file": "The Time Machine (Heinemann text) - front cover.jpg",
+  "short_credit": "From the cover of the 1895 first edition",
+  "mode": "tone"
+ },
+ {
   "stem": "021_the_war_of_the_worlds",
   "title": "The War of the Worlds",
   "author": "H. G. Wells",
   "file": "The War of the Worlds by Henrique Alvim Corrêa, original graphic 15.jpg",
   "short_credit": "Illustration: Henrique Alvim Correa, 1906",
   "mode": "tone"
+ },
+ {
+  "stem": "022_the_invisible_man",
+  "title": "The Invisible Man",
+  "author": "H. G. Wells",
+  "file": "Wells Strimpl - L'homme invisible.jpg",
+  "short_credit": "From a 1912 illustrated edition",
+  "mode": "line"
  },
  {
   "stem": "023_flatland",
@@ -257,5 +275,13 @@
   "file": "Hester and Arthur Dimmesdale, Hugh Thomson - Scarlet Letter illustration.jpg",
   "short_credit": "Illustration: Hugh Thomson, 1915",
   "mode": "line"
+ },
+ {
+  "stem": "029_the_call_of_the_wild",
+  "title": "The Call of the Wild",
+  "author": "Jack London",
+  "file": "The Call of the Wild (1903) p. 85 With the aurora borealis.jpg",
+  "short_credit": "From the 1903 first edition",
+  "mode": "tone"
  }
 ]
