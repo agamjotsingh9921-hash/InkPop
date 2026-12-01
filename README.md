@@ -11,7 +11,7 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 |---|---|
 | 0.1 | Boot splash, buttons and touch, sleep |
 | **0.2** | Book list from the SD card, TXT books |
-| 0.3 | EPUB books |
+| 0.3 | EPUB books, front light (brightness + warm/cool) |
 | 0.4 | Beam transfer, reading stats, progress ring |
 | 1.0 | Dictionary, highlights, reading presets, sleep-screen wallpapers |
 | 1.1 | Home-screen wallpaper, bookshelf, random book picker |
