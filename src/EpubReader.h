@@ -18,9 +18,9 @@ namespace inkpop {
 
 class EpubReader {
  public:
-  // Called before a chapter that isn't cached yet is laid out, so the screen
-  // can show "Preparing..." during the wait.
-  using BusyCallback = void (*)(const char* message);
+  // Shows progress while a book is prepared the first time it's opened:
+  // `percent` goes 0..100.
+  using BusyCallback = void (*)(const char* message, int percent);
 
   bool begin();  // once at startup: allocates memory and loads the fonts
   // `start` (optional) is a position saved earlier with position().
@@ -33,12 +33,20 @@ class EpubReader {
   bool prevPage();
 
   // Chapter and character offset of the current page; stays valid when the
-  // layout changes (font size, margins), unlike page numbers.
+  // layout changes (font size, margins), unlike page numbers. The cover page
+  // is stored as chapter kCoverPosition.
+  static constexpr uint32_t kCoverPosition = 0xFFFFFFFFu;
   ReadingPosition position() const;
   int percent() const;  // rough progress through the whole book
 
  private:
-  bool loadChapter(size_t spine);  // lays out the chapter if it isn't cached
+  bool loadChapter(size_t spine);    // opens a chapter's page cache (laying it out if needed)
+  bool layoutChapter(size_t spine);  // writes a chapter's page cache
+  bool chapterCached(size_t spine);
+  bool prepareBook();                // lays out every chapter not cached yet
+  void findCover();
+  void renderCover(Ui& ui);
+  size_t firstChapter() const;       // first readable chapter (skips a cover-only one)
 
   // Working memory (PSRAM). Sizes follow the engine's guidance: the book
   // arena holds the ZIP catalog and table of contents, the scratch arena is
@@ -68,6 +76,8 @@ class EpubReader {
   freeink::book::PageCacheReader chapter_;
   size_t spine_ = 0;
   uint32_t page_ = 0;
+  const char* coverHref_ = nullptr;  // cover image inside the book, if any
+  bool onCover_ = false;             // showing the cover page
 };
 
 }  // namespace inkpop

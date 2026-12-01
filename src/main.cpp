@@ -186,12 +186,21 @@ void renderBook() {
   }
 }
 
-// Shown while an EPUB chapter is laid out for the first time.
-void showBusy(const char* message) {
+// Shown while a book is prepared the first time it opens: a message and a bar.
+void showBusy(const char* message, int percent) {
   ui.clear();
   const int16_t w = ui.width();
-  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(w - 2 * kPad), 30}, message,
-          inkpop::FontUi, TextAlign::Center);
+  const int16_t y = static_cast<int16_t>(ui.height() / 2 - 40);
+  ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), 30}, message, inkpop::FontUi, TextAlign::Center);
+  if (percent >= 0) {
+    const Rect bar{static_cast<int16_t>(kPad + 40), static_cast<int16_t>(y + 50), static_cast<int16_t>(w - 2 * kPad - 80),
+                   18};
+    ui.canvas().stroke(bar, inkpop::Paint::solid(Color::Black), 2, 9);
+    const int16_t filled = static_cast<int16_t>(bar.width * percent / 100);
+    if (filled > 0) ui.canvas().fill(Rect{bar.x, bar.y, filled < 18 ? 18 : filled, bar.height}, inkpop::Paint::solid(Color::Black), 9);
+    ui.text(Rect{kPad, static_cast<int16_t>(y + 84), static_cast<int16_t>(w - 2 * kPad), 24},
+            "Only the first time you open a book", inkpop::FontSmall, TextAlign::Center);
+  }
   ui.present();
 }
 
