@@ -52,7 +52,7 @@ bool isPullDown(int16_t startY, int16_t endY, int16_t screenH);
 
 void drawLightShade(Ui& ui, const Light& light, const ShadeInfo& info);
 
-enum class ShadeHit : uint8_t { None, Toggle, Brightness, Warmth, DarkMode, Home, Outside };
+enum class ShadeHit : uint8_t { None, Toggle, Brightness, Warmth, DarkMode, Home, Settings, Outside };
 struct ShadeTap {
   ShadeHit hit = ShadeHit::None;
   int value = 0;  // percent for Brightness / Warmth

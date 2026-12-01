@@ -81,7 +81,16 @@ void formatDate(const Date& d, char* out, int cap) {
   snprintf(out, cap, "%s %u", kMonths[(d.month - 1) % 12], static_cast<unsigned>(d.day));
 }
 
+namespace {
+bool use24 = false;
+}
+void set24Hour(bool on) { use24 = on; }
+
 void formatTime(const Date& d, char* out, int cap) {
+  if (use24) {
+    snprintf(out, cap, "%02u:%02u", static_cast<unsigned>(d.hour), static_cast<unsigned>(d.minute));
+    return;
+  }
   const unsigned h12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
   snprintf(out, cap, "%u:%02u %s", h12, static_cast<unsigned>(d.minute), d.hour < 12 ? "AM" : "PM");
 }

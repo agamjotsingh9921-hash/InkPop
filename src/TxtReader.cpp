@@ -105,7 +105,7 @@ void TxtReader::render(Ui& ui) {
   ui_ = &ui;
   area_ = area;
   nextStart_ = layoutPage(ui, pageStarts_[page_], area, true);
-  ui.drawStatusBar();
+  ui.drawReaderStatusBar();
   drawBookFooter(ui, kMarginX, title_.c_str(), "", percent());
 }
 

@@ -21,9 +21,9 @@ int16_t warmthY(bool reading) { return static_cast<int16_t>(base(reading) + 184)
 Rect toggleRect(const Ui& ui, bool reading) {
   return Rect{static_cast<int16_t>(ui.width() - kPad - 110), static_cast<int16_t>(base(reading) + 12), 110, 44};
 }
-Rect quickRect(const Ui& ui, bool reading, int i) {  // 0 = Dark mode, 1 = Home
-  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - 14) / 2);
-  return Rect{static_cast<int16_t>(kPad + i * (w + 14)), static_cast<int16_t>(base(reading) + 246), w, 48};
+Rect quickRect(const Ui& ui, bool reading, int i) {  // 0 = Dark mode, 1 = Home, 2 = Settings
+  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - 2 * 10) / 3);
+  return Rect{static_cast<int16_t>(kPad + i * (w + 10)), static_cast<int16_t>(base(reading) + 246), w, 48};
 }
 Rect barRect(const Ui& ui, int16_t y) { return Rect{kPad, y, static_cast<int16_t>(ui.width() - 2 * kPad), kBarH}; }
 
@@ -159,7 +159,7 @@ void drawLightShade(Ui& ui, const Light& light, const ShadeInfo& info) {
   }
 
   // Quick buttons.
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < 3; ++i) {
     const Rect q = quickRect(ui, r, i);
     const bool on = i == 0 && info.dark;
     if (on) {
@@ -168,7 +168,7 @@ void drawLightShade(Ui& ui, const Light& light, const ShadeInfo& info) {
       ui.canvas().stroke(q, Paint::solid(Color::Black), 2, q.height / 2);
     }
     ui.text(Rect{q.x, static_cast<int16_t>(q.y + (q.height - lh) / 2), q.width, lh},
-            i == 0 ? (info.dark ? "Dark mode: on" : "Dark mode") : "Home", FontUi, TextAlign::Center, on);
+            i == 0 ? (info.dark ? "Dark: on" : "Dark mode") : (i == 1 ? "Home" : "Settings"), FontUi, TextAlign::Center, on);
   }
 
   // Grab handle, a hint that the shade can be pushed back up.
@@ -192,6 +192,8 @@ ShadeTap lightShadeHit(const Ui& ui, bool reading, int16_t x, int16_t y) {
     tap.hit = ShadeHit::DarkMode;
   } else if (inside(quickRect(ui, reading, 1), x, y, 6)) {
     tap.hit = ShadeHit::Home;
+  } else if (inside(quickRect(ui, reading, 2), x, y, 6)) {
+    tap.hit = ShadeHit::Settings;
   }
   return tap;
 }

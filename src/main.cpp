@@ -23,6 +23,7 @@
 #include "EpubReader.h"
 #include "HomeScreen.h"
 #include "PickScreen.h"
+#include "SettingsScreen.h"
 #include "Library.h"
 #include "Light.h"
 #include "ReaderMenu.h"
@@ -47,7 +48,6 @@ SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 namespace {
 
 constexpr unsigned long kSleepHoldMs = 1000;
-constexpr unsigned long kAutoSleepMs = 10UL * 60UL * 1000UL;  // sleep after 10 minutes untouched
 constexpr int kSaveEveryPages = 10;  // also save the reading position every N page turns
 constexpr int16_t kPad = 22;
 using inkpop::kLibraryFooterH;
@@ -66,7 +66,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -95,6 +95,9 @@ enum BookFilter : int { FilterAll, FilterReading, FilterFinished, FilterNew, Fil
 const char* const kFilterNames[FilterCount] = {"All", "Reading", "Finished", "New"};
 int bookFilter = FilterAll;
 int pickIndex = -1;  // book shown on the random-pick screen
+inkpop::DeviceSettings device;  // the Settings page
+int settingsRow = 0;            // row moved with the buttons
+Screen settingsFrom = Screen::Home;  // where Settings goes back to
 String notice;  // message shown on the Notice screen
 String currentBook;   // path of the open book ("" when none)
 int lastBookIndex = -1;  // book shown as "Continue" at the top of the library
@@ -156,7 +159,7 @@ void setFinished(bool finished) {
 void drawSleepScreen() {
   ui.clear();
   bool drawn = inkpop::drawSleepPicture(ui);
-  if (!drawn && lastBookIndex >= 0) drawn = inkpop::drawThumbFullScreen(ui, library.books()[lastBookIndex].path.c_str());
+  if (!drawn && device.coverSleep && lastBookIndex >= 0) drawn = inkpop::drawThumbFullScreen(ui, library.books()[lastBookIndex].path.c_str());
   if (!drawn) {
     showImage(kSleepScreen);
     return;
@@ -412,6 +415,38 @@ void openBook(const Book& b) {
   ui.present(true);
 }
 
+// --------------------------------------------------------------- settings
+
+void applyDeviceSettings() {
+  ui.setFullRefreshEvery(device.fullRefreshEvery());
+  inkpop::Ui::setReaderStatusBar(device.statusBar);
+  inkpop::clock::set24Hour(device.clock24);
+}
+
+void drawSettings() {
+  inkpop::Date d;
+  inkpop::SettingsInfo info{INKPOP_VERSION, static_cast<int>(library.books().size()),
+                            inkpop::clock::now(&d) ? "clock is set" : "clock not set yet"};
+  inkpop::drawSettingsScreen(ui, device, info, settingsRow);
+}
+
+void showSettings() {
+  if (screen != Screen::Settings) settingsFrom = screen == Screen::Reader ? Screen::Reader : Screen::Home;
+  screen = Screen::Settings;
+  drawSettings();
+  ui.present(true);
+}
+
+void changeSetting(int row, int option, int delta) {
+  if (option >= 0) inkpop::applySetting(device, row, option);
+  else inkpop::stepSetting(device, row, delta);
+  device.save();
+  applyDeviceSettings();
+  settingsRow = row;
+  drawSettings();
+  ui.present();
+}
+
 // ------------------------------------------------------------ random pick
 
 // Chooses a random book, preferring ones you haven't finished and not the
@@ -510,6 +545,8 @@ void drawScreenUnderShade() {
     drawHome();
   } else if (screen == Screen::Pick) {
     drawPick();
+  } else if (screen == Screen::Settings) {
+    drawSettings();
   } else {
     drawLibrary();
   }
@@ -754,6 +791,8 @@ void setup() {
   }
   inkpop::Ui::setBatteryText(batteryText);
   settings.load();
+  device.load();
+  applyDeviceSettings();
   epub.setSettings(settings);
   library.scan();
   loadBookStatus();
@@ -774,10 +813,11 @@ void loop() {
     goToSleep();
   }
   if (input.isTouchPressed() || input.wasAnyPressed() || input.wasHomeKeyPressed()) lastActivity = millis();
-  if (millis() - lastActivity > kAutoSleepMs) goToSleep();
+  if (device.autoSleepMs() > 0 && millis() - lastActivity > device.autoSleepMs()) goToSleep();
 
-  const bool left = input.wasPressed(InputManager::BTN_UP) || input.wasPressed(InputManager::BTN_LEFT);
-  const bool right = input.wasPressed(InputManager::BTN_DOWN) || input.wasPressed(InputManager::BTN_RIGHT);
+  bool left = input.wasPressed(InputManager::BTN_UP) || input.wasPressed(InputManager::BTN_LEFT);
+  bool right = input.wasPressed(InputManager::BTN_DOWN) || input.wasPressed(InputManager::BTN_RIGHT);
+  if (device.swapButtons) std::swap(left, right);
   const bool power = input.wasReleased(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() < kSleepHoldMs;
   const bool home = input.wasHomeKeyTapped() || input.wasPressed(InputManager::BTN_BACK);
   float nx = 0, ny = 0;
@@ -929,6 +969,10 @@ void loop() {
             showHome();
           }
           break;
+        case inkpop::ShadeHit::Settings:
+          shadeOpen = false;
+          showSettings();
+          break;
         case inkpop::ShadeHit::Outside: closeShade(); break;
         case inkpop::ShadeHit::Toggle: light.toggle(); showShade(); break;
         case inkpop::ShadeHit::Brightness: light.setBrightness(hit.value); showShade(); break;
@@ -943,7 +987,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1004,6 +1048,8 @@ void loop() {
         showLibrary();
       } else if (hit == inkpop::HomeHit::Stats) {
         showStats();
+      } else if (hit == inkpop::HomeHit::Settings) {
+        showSettings();
       }
       break;
     }
@@ -1039,6 +1085,38 @@ void loop() {
     case Screen::Notice:
       if (left || right || power || home || tapped) showLibrary();
       break;
+
+    case Screen::Settings: {
+      if (home) {
+        if (settingsFrom == Screen::Reader && currentBook.length() > 0) {
+          screen = Screen::Reader;
+          renderBook();
+          ui.present(true);
+        } else {
+          showHome();
+        }
+      } else if (power) {
+        settingsRow = (settingsRow + 1) % inkpop::kSettingsRows;  // power moves to the next row
+        drawSettings();
+        ui.present();
+      } else if (left || right) {
+        changeSetting(settingsRow, -1, right ? 1 : -1);
+      } else if (tapped) {
+        const inkpop::SettingsTap t = inkpop::settingsHit(ui, tap.x, tap.y);
+        if (t.back) {
+          if (settingsFrom == Screen::Reader && currentBook.length() > 0) {
+            screen = Screen::Reader;
+            renderBook();
+            ui.present(true);
+          } else {
+            showHome();
+          }
+        } else if (t.row >= 0) {
+          changeSetting(t.row, t.option, 0);
+        }
+      }
+      break;
+    }
 
     case Screen::Pick: {
       inkpop::PickHit hit = inkpop::PickHit::None;

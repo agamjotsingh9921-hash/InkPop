@@ -18,7 +18,7 @@ struct HomeView {
 
 void drawHome(Ui& ui, const HomeView& view);
 
-enum class HomeHit : uint8_t { None, Continue, Library, Stats };
+enum class HomeHit : uint8_t { None, Continue, Library, Stats, Settings };
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y);
 
 // The reading-stats page: totals, streaks, and when you read.

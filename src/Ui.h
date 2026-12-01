@@ -54,6 +54,13 @@ class Ui {
   using BatteryTextFn = const char* (*)();
   static void setBatteryText(BatteryTextFn fn) { batteryText_ = fn; }
   void drawStatusBar(bool inverted = false);
+  // The status bar on book pages (can be hidden in Settings).
+  void drawReaderStatusBar() {
+    if (readerStatusBar_) drawStatusBar();
+  }
+  static void setReaderStatusBar(bool on) { readerStatusBar_ = on; }
+  // A full (flashing) refresh every `n` screen updates.
+  void setFullRefreshEvery(uint8_t n) { fullRefreshEvery_ = n < 1 ? 1 : n; }
 
   // A ring that fills clockwise from the top as `percent` goes 0..100.
   void progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent);
@@ -62,7 +69,8 @@ class Ui {
   freeink::ui::Point touchToCanvas(float nx, float ny) const;
 
  private:
-  static constexpr uint8_t kFullRefreshEvery = 10;
+  uint8_t fullRefreshEvery_ = 10;
+  static inline bool readerStatusBar_ = true;
   static inline BatteryTextFn batteryText_ = nullptr;
   EInkDisplay& display_;
   freeink::ui::DisplayTarget* canvas_ = nullptr;

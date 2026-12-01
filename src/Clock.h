@@ -28,6 +28,8 @@ Date fromDayNumber(uint32_t day);
 // "Dec 5", "10:52 AM"
 void formatDate(const Date& d, char* out, int cap);
 void formatTime(const Date& d, char* out, int cap);
+// 24-hour clock (Settings).
+void set24Hour(bool on);
 
 }  // namespace clock
 }  // namespace inkpop

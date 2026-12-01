@@ -19,7 +19,15 @@ Rect libraryRect(const Ui& ui, bool hasBook) {
   if (!hasBook) {
     return Rect{kPad, static_cast<int16_t>(ui.height() / 2 + 40), static_cast<int16_t>(ui.width() - 2 * kPad), 62};
   }
-  return Rect{kPad, static_cast<int16_t>(ui.height() - 72), static_cast<int16_t>(ui.width() - 2 * kPad), 52};
+  return Rect{kPad, static_cast<int16_t>(ui.height() - 72), static_cast<int16_t>((ui.width() - 2 * kPad - 12) * 3 / 5), 52};
+}
+Rect settingsRect(const Ui& ui, bool hasBook) {
+  const Rect lib = libraryRect(ui, hasBook);
+  if (!hasBook) {
+    return Rect{static_cast<int16_t>(ui.width() / 2 - 90), static_cast<int16_t>(lib.y + lib.height + 16), 180, 48};
+  }
+  const int16_t x = static_cast<int16_t>(lib.x + lib.width + 12);
+  return Rect{x, lib.y, static_cast<int16_t>(ui.width() - kPad - x), lib.height};
 }
 
 bool inside(const Rect& r, int16_t x, int16_t y) {
@@ -87,6 +95,7 @@ void drawHome(Ui& ui, const HomeView& view) {
     ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(w - 2 * kPad), 24},
             "Pick a book to start reading", FontSmall, TextAlign::Center);
     button(ui, libraryRect(ui, false), "Open library", true);
+    button(ui, settingsRect(ui, false), "Settings", false);
     return;
   }
 
@@ -127,10 +136,12 @@ void drawHome(Ui& ui, const HomeView& view) {
 
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);
+  button(ui, settingsRect(ui, true), "Settings", false);
 }
 
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y) {
   if (inside(libraryRect(ui, hasBook), x, y)) return HomeHit::Library;
+  if (inside(settingsRect(ui, hasBook), x, y)) return HomeHit::Settings;
   if (!hasBook) return HomeHit::None;
   if (inside(statsRect(ui), x, y)) return HomeHit::Stats;
   if (inside(continueRect(ui), x, y) || inside(coverRect(), x, y)) return HomeHit::Continue;

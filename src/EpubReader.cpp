@@ -357,7 +357,7 @@ void EpubReader::render(Ui& ui) {
   char pageInfo[40];
   snprintf(pageInfo, sizeof(pageInfo), "Ch. %u \xC2\xB7 %u/%u", static_cast<unsigned>(spine_ - firstChapter() + 1),
            static_cast<unsigned>(page_ + 1), static_cast<unsigned>(chapter_.pageCount()));
-  ui.drawStatusBar();
+  ui.drawReaderStatusBar();
   drawBookFooter(ui, marginX(), title_.c_str(), pageInfo, percent());
 }
 

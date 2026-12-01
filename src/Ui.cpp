@@ -40,7 +40,7 @@ void Ui::hline(int16_t x, int16_t y, int16_t w, uint8_t thickness) {
 }
 
 void Ui::present(bool forceFull) {
-  if (forceFull || fastRefreshes_ >= kFullRefreshEvery) {
+  if (forceFull || fastRefreshes_ + 1 >= fullRefreshEvery_) {
     display_.displayBuffer(EInkDisplay::FULL_REFRESH);
     fastRefreshes_ = 0;
   } else {
