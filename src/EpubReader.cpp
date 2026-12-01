@@ -11,7 +11,7 @@ using namespace freeink::book;
 
 constexpr int16_t kMarginX = 26;
 constexpr int16_t kMarginTop = 24;
-constexpr int16_t kFooterH = 40;
+constexpr int16_t kFooterH = kBookFooterH;
 constexpr uint16_t kBodySizePx = 26;
 // Changes whenever the embedded fonts change, so old cached layouts rebuild.
 constexpr uint32_t kFontFingerprint = 0x1B5E0001;
@@ -71,7 +71,7 @@ bool EpubReader::begin() {
   return true;
 }
 
-bool EpubReader::open(const char* path, const String& title, BusyCallback busy) {
+bool EpubReader::open(const char* path, const String& title, BusyCallback busy, const ReadingPosition* start) {
   close();
   if (!ready_ && !begin()) return false;
   busy_ = busy;
@@ -100,7 +100,14 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy) 
   }
   Serial.printf("[inkpop] EPUB \"%s\": %u chapters\n", title_.c_str(), static_cast<unsigned>(book_.spineCount()));
 
-  // Start at the first chapter that has any pages (covers can be empty).
+  // Resume at a saved position when there is one.
+  if (start != nullptr && start->a < book_.spineCount() && loadChapter(start->a) && chapter_.pageCount() > 0) {
+    page_ = chapter_.pageForChar(start->b);
+    if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
+    open_ = true;
+    return true;
+  }
+  // Otherwise start at the first chapter that has any pages (covers can be empty).
   for (size_t s = 0; s < book_.spineCount(); ++s) {
     if (loadChapter(s) && chapter_.pageCount() > 0) {
       page_ = 0;
@@ -171,7 +178,10 @@ void EpubReader::render(Ui& ui) {
   } else {
     Serial.printf("[inkpop] cannot read page %u\n", static_cast<unsigned>(page_));
   }
-  drawFooter(ui);
+  char pageInfo[24];
+  snprintf(pageInfo, sizeof(pageInfo), "%u/%u", static_cast<unsigned>(page_ + 1),
+           static_cast<unsigned>(chapter_.pageCount()));
+  drawBookFooter(ui, kMarginX, title_.c_str(), pageInfo, percent());
 }
 
 bool EpubReader::nextPage() {
@@ -204,23 +214,18 @@ bool EpubReader::prevPage() {
   return false;
 }
 
-void EpubReader::drawFooter(Ui& ui) {
-  const int16_t w = ui.width();
-  const int16_t y = static_cast<int16_t>(ui.height() - kFooterH + 8);
-  ui.hline(kMarginX, static_cast<int16_t>(y - 6), static_cast<int16_t>(w - 2 * kMarginX));
+ReadingPosition EpubReader::position() const {
+  ReadingPosition pos;
+  pos.a = static_cast<uint32_t>(spine_);
+  pos.b = chapter_.pageCount() > 0 ? chapter_.charStart(page_) : 0;
+  return pos;
+}
 
-  // Book progress: whole chapters before this one plus the share of this one.
+int EpubReader::percent() const {
+  // Whole chapters before this one plus the share of this one.
   const size_t chapters = book_.spineCount() > 0 ? book_.spineCount() : 1;
   const uint32_t pages = chapter_.pageCount() > 0 ? chapter_.pageCount() : 1;
-  const unsigned pct = static_cast<unsigned>((spine_ * 100 + (page_ * 100) / pages) / chapters);
-  char right[40];
-  snprintf(right, sizeof(right), "%u/%u  \xC2\xB7  %u%%", static_cast<unsigned>(page_ + 1),
-           static_cast<unsigned>(pages), pct);
-  const int16_t rightW = ui.textWidth(FontSmall, right);
-  const int16_t lh = ui.lineHeight(FontSmall);
-  ui.text(freeink::ui::Rect{kMarginX, y, static_cast<int16_t>(w - 2 * kMarginX - rightW - 16), lh}, title_.c_str(), FontSmall);
-  ui.text(freeink::ui::Rect{kMarginX, y, static_cast<int16_t>(w - 2 * kMarginX), lh}, right, FontSmall,
-          freeink::ui::TextAlign::Right);
+  return static_cast<int>((spine_ * 100 + ((page_ + 1) * 100) / pages) / chapters);
 }
 
 }  // namespace inkpop

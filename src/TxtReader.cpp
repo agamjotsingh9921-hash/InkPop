@@ -7,7 +7,7 @@ namespace {
 
 constexpr int16_t kMarginX = 26;
 constexpr int16_t kMarginTop = 22;
-constexpr int16_t kFooterH = 40;
+constexpr int16_t kFooterH = kBookFooterH;
 
 bool isSpace(char c) { return c == ' ' || c == '\t'; }
 
@@ -66,7 +66,7 @@ size_t normalizeInto(char* out, size_t cap, const char* src, size_t len) {
 
 }  // namespace
 
-bool TxtReader::open(const char* path, const String& title) {
+bool TxtReader::open(const char* path, const String& title, const ReadingPosition* start) {
   close();
   if (!SdMan.openFileForRead("TXT", path, file_)) {
     Serial.printf("[inkpop] cannot open %s\n", path);
@@ -84,7 +84,9 @@ bool TxtReader::open(const char* path, const String& title) {
       static_cast<unsigned char>(bom[1]) == 0xBB && static_cast<unsigned char>(bom[2]) == 0xBF) {
     first = 3;
   }
-  pageStarts_.push_back(first);
+  first_ = first;
+  // Resume at a saved byte offset; earlier pages are found again when needed.
+  pageStarts_.push_back(start != nullptr && start->a > first && start->a < size_ ? start->a : first);
   page_ = 0;
   open_ = true;
   Serial.printf("[inkpop] opened %s (%u bytes)\n", path, static_cast<unsigned>(size_));
@@ -100,8 +102,46 @@ void TxtReader::render(Ui& ui) {
   ui.clear();
   const Rect area{kMarginX, kMarginTop, static_cast<int16_t>(ui.width() - 2 * kMarginX),
                   static_cast<int16_t>(ui.height() - kMarginTop - kFooterH)};
-  nextStart_ = layoutPage(ui, pageStarts_[page_], area);
-  drawFooter(ui, area);
+  ui_ = &ui;
+  area_ = area;
+  nextStart_ = layoutPage(ui, pageStarts_[page_], area, true);
+  drawBookFooter(ui, kMarginX, title_.c_str(), "", percent());
+}
+
+ReadingPosition TxtReader::position() const {
+  ReadingPosition pos;
+  pos.a = pageStarts_[page_];
+  return pos;
+}
+
+int TxtReader::percent() const {
+  return size_ > 0 ? static_cast<int>((static_cast<uint64_t>(pageStarts_[page_]) * 100) / size_) : 0;
+}
+
+bool TxtReader::findPageBefore(uint32_t target, uint32_t* out) {
+  if (ui_ == nullptr || target <= first_) return false;
+  // Start a few pages back, at the beginning of a line, and lay pages out
+  // (without drawing) until one reaches the target; that one comes before it.
+  constexpr uint32_t kLookBack = 6000;
+  uint32_t s = target > first_ + kLookBack ? target - kLookBack : first_;
+  if (s > first_ && file_.seekSet(s)) {
+    const size_t n = file_.read(chunk_, kChunk);
+    for (size_t i = 0; i < n && s + i < target; ++i) {
+      if (chunk_[i] == '\n') {
+        s += static_cast<uint32_t>(i + 1);
+        break;
+      }
+    }
+  }
+  for (int guard = 0; guard < 200; ++guard) {
+    const uint32_t next = layoutPage(*ui_, s, area_, false);
+    if (next >= target || next <= s) {
+      *out = s;
+      return s < target;
+    }
+    s = next;
+  }
+  return false;
 }
 
 bool TxtReader::nextPage() {
@@ -112,12 +152,18 @@ bool TxtReader::nextPage() {
 }
 
 bool TxtReader::prevPage() {
-  if (page_ == 0) return false;
-  --page_;
+  if (page_ > 0) {
+    --page_;
+    return true;
+  }
+  // Resumed in the middle of the book: work out the page before this one.
+  uint32_t before = 0;
+  if (!findPageBefore(pageStarts_[0], &before)) return false;
+  pageStarts_.insert(pageStarts_.begin(), before);
   return true;
 }
 
-uint32_t TxtReader::layoutPage(Ui& ui, const uint32_t start, const Rect area) {
+uint32_t TxtReader::layoutPage(Ui& ui, const uint32_t start, const Rect area, const bool draw) {
   if (!file_.seekSet(start)) {
     Serial.printf("[inkpop] seek to %u failed\n", static_cast<unsigned>(start));
     return start;
@@ -135,7 +181,7 @@ uint32_t TxtReader::layoutPage(Ui& ui, const uint32_t start, const Rect area) {
 
   auto commit = [&]() {
     line[lineLen] = '\0';
-    ui.text(Rect{area.x, static_cast<int16_t>(area.y + lines * lh), area.width, lh}, line, FontBook);
+    if (draw) ui.text(Rect{area.x, static_cast<int16_t>(area.y + lines * lh), area.width, lh}, line, FontBook);
     ++lines;
     lineLen = 0;
   };
@@ -204,19 +250,6 @@ uint32_t TxtReader::layoutPage(Ui& ui, const uint32_t start, const Rect area) {
   if (lines < maxLines && lineLen > 0) commit();
 
   return start + static_cast<uint32_t>(i);
-}
-
-void TxtReader::drawFooter(Ui& ui, const Rect area) {
-  const int16_t y = static_cast<int16_t>(ui.height() - kFooterH + 8);
-  ui.hline(area.x, static_cast<int16_t>(y - 6), area.width);
-
-  char right[32];
-  const unsigned pct = size_ > 0 ? static_cast<unsigned>((static_cast<uint64_t>(pageStarts_[page_]) * 100) / size_) : 0;
-  snprintf(right, sizeof(right), "%u  \xC2\xB7  %u%%", static_cast<unsigned>(page_ + 1), pct);
-  const int16_t rightW = ui.textWidth(FontSmall, right);
-  ui.text(Rect{area.x, y, static_cast<int16_t>(area.width - rightW - 16), ui.lineHeight(FontSmall)}, title_.c_str(),
-          FontSmall);
-  ui.text(Rect{area.x, y, area.width, ui.lineHeight(FontSmall)}, right, FontSmall, TextAlign::Right);
 }
 
 }  // namespace inkpop

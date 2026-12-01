@@ -48,6 +48,21 @@ class SdCacheStorage : public freeink::book::CacheStorage {
   FsFile writeFile_;
 };
 
+// Reading positions, one small file per book in /.inkpop/pos/, plus the path
+// of the last book read in /.inkpop/last.txt. A position is two numbers whose
+// meaning depends on the format (EPUB: chapter and character; TXT: byte offset).
+struct ReadingPosition {
+  uint32_t a = 0;
+  uint32_t b = 0;
+};
+uint32_t pathId(const char* path);  // short stable id for a book path
+bool loadPosition(const char* bookPath, ReadingPosition* out);
+void savePosition(const char* bookPath, const ReadingPosition& pos);
+// `wasOpen`: the book was still open when the reader went to sleep, so it
+// should open again on wake.
+bool loadLastBook(char* pathOut, size_t cap, bool* wasOpen);
+void saveLastBook(const char* bookPath, bool open);
+
 // Large working buffers: PSRAM on the device, normal memory elsewhere.
 void* allocLarge(size_t bytes);
 void freeLarge(void* p);

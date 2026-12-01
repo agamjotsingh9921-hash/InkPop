@@ -25,6 +25,7 @@ struct ListView {
   bool backArrow;        // show "<" before the title (inside a folder)
   const char* hint;      // footer hint
   const char* empty;     // message when there are no rows (nullptr = none)
+  const char* corner;    // small text at the top right, e.g. battery "87%" (nullptr = none)
 };
 
 // Rows that fit on one screen.

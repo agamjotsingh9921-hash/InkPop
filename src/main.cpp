@@ -11,6 +11,7 @@
 //   Anywhere: hold Power for 1 second to sleep.
 
 #include <Arduino.h>
+#include <BatteryMonitor.h>
 #include <BoardConfig.h>
 #include <EInkDisplay.h>
 #include <InputManager.h>
@@ -39,6 +40,8 @@ SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 namespace {
 
 constexpr unsigned long kSleepHoldMs = 1000;
+constexpr unsigned long kAutoSleepMs = 10UL * 60UL * 1000UL;  // sleep after 10 minutes untouched
+constexpr int kSaveEveryPages = 10;  // also save the reading position every N page turns
 constexpr int16_t kPad = 22;
 using inkpop::kLibraryFooterH;
 using inkpop::kLibraryHeaderH;
@@ -53,6 +56,7 @@ inkpop::TxtReader reader;
 inkpop::EpubReader epub;
 bool readingEpub = false;  // which reader the Reader screen shows
 inkpop::Light light;
+BatteryMonitor battery;
 
 enum class Screen : uint8_t { Library, Reader, Notice };
 Screen screen = Screen::Library;
@@ -66,14 +70,27 @@ int openFolder = -1;
 int folderSel = 0, folderTop = 0;
 int bookSel = 0, bookTop = 0;
 String notice;  // message shown on the Notice screen
+String currentBook;   // path of the open book ("" when none)
+int lastBookIndex = -1;  // book shown as "Continue" at the top of the library
+int pageTurns = 0;
+unsigned long lastActivity = 0;
 
 void showImage(const uint8_t* image) {
   memcpy(display.getFrameBuffer(), image, min<size_t>(display.getBufferSize(), sizeof(kSplashScreen)));
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
 }
 
+// Saves where the open book is, so it reopens at the same page.
+void saveReadingPosition() {
+  if (currentBook.length() == 0) return;
+  inkpop::savePosition(currentBook.c_str(), readingEpub ? epub.position() : reader.position());
+}
+
 [[noreturn]] void goToSleep() {
   Serial.println("[inkpop] going to sleep");
+  saveReadingPosition();
+  // Remember whether a book was open, so waking up goes straight back to it.
+  if (currentBook.length() > 0) inkpop::saveLastBook(currentBook.c_str(), screen == Screen::Reader);
   reader.close();
   epub.close();
   light.prepareForSleep();
@@ -94,8 +111,11 @@ bool hasFolderList() { return library.folders().size() > 1; }
 int& listSel() { return inFolderList() ? folderSel : bookSel; }
 int& listTop() { return inFolderList() ? folderTop : bookTop; }
 
+// The folder list starts with a "Continue" row for the last book read.
+int continueRows() { return inFolderList() && lastBookIndex >= 0 ? 1 : 0; }
+
 int listCount() {
-  if (inFolderList()) return static_cast<int>(library.folders().size());
+  if (inFolderList()) return continueRows() + static_cast<int>(library.folders().size());
   return static_cast<int>(library.folders()[openFolder].books.size());
 }
 
@@ -107,18 +127,19 @@ void drawLibrary() {
   tags.clear();
 
   if (!library.cardOk()) {
-    view = {"Library", nullptr, false, "", "No SD card found"};
+    view = {"Library", nullptr, false, "", "No SD card found", nullptr};
   } else if (library.folders().empty()) {
-    view = {"Library", nullptr, false, "", "No books yet. Copy .epub or .txt files to the SD card"};
+    view = {"Library", nullptr, false, "", "No books yet. Copy .epub or .txt files to the SD card", nullptr};
   } else if (inFolderList()) {
     const auto& folders = library.folders();
     tags.reserve(folders.size());
     for (const auto& f : folders) {
       tags.push_back(String(static_cast<int>(f.books.size())) + (f.books.size() == 1 ? " book" : " books"));
     }
+    if (continueRows() > 0) rows.push_back({library.books()[lastBookIndex].title.c_str(), "Continue"});
     for (size_t i = 0; i < folders.size(); ++i) rows.push_back({folders[i].name.c_str(), tags[i].c_str()});
     snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
-    view = {"Library", subtitle, false, "Tap a folder to open", nullptr};
+    view = {"Library", subtitle, false, "Tap to open", nullptr, nullptr};
   } else {
     const inkpop::Folder& f = library.folders()[openFolder];
     for (const int i : f.books) {
@@ -128,7 +149,13 @@ void drawLibrary() {
     snprintf(subtitle, sizeof(subtitle), f.books.size() == 1 ? "%u book" : "%u books",
              static_cast<unsigned>(f.books.size()));
     view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? "Home: folders   Swipe: scroll" : "Swipe: scroll",
-            nullptr};
+            nullptr, nullptr};
+  }
+  char batteryText[8];
+  uint16_t pct = 0;
+  if (battery.readPercentageChecked(pct)) {
+    snprintf(batteryText, sizeof(batteryText), "%u%%", pct);
+    view.corner = batteryText;
   }
   inkpop::drawList(ui, view, rows, listSel(), listTop());
 }
@@ -168,13 +195,29 @@ void showBusy(const char* message) {
   ui.present();
 }
 
+int findBook(const char* path) {
+  const auto& books = library.books();
+  for (size_t i = 0; i < books.size(); ++i) {
+    if (books[i].path == path) return static_cast<int>(i);
+  }
+  return -1;
+}
+
 void openBook(const Book& b) {
   readingEpub = b.format == BookFormat::Epub;
-  const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy) : reader.open(b.path.c_str(), b.title);
+  inkpop::ReadingPosition saved;
+  const bool resume = inkpop::loadPosition(b.path.c_str(), &saved);
+  const inkpop::ReadingPosition* start = resume ? &saved : nullptr;
+  const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy, start)
+                              : reader.open(b.path.c_str(), b.title, start);
   if (!ok) {
     showNotice(readingEpub ? "Couldn't open this EPUB" : "Couldn't open this book");
     return;
   }
+  currentBook = b.path;
+  lastBookIndex = findBook(b.path.c_str());
+  pageTurns = 0;
+  inkpop::saveLastBook(b.path.c_str(), true);
   screen = Screen::Reader;
   renderBook();
   ui.present(true);
@@ -185,7 +228,11 @@ void openSelected() {
   const int n = listCount();
   if (n == 0 || listSel() < 0 || listSel() >= n) return;
   if (inFolderList()) {
-    openFolder = folderSel;
+    if (folderSel < continueRows()) {  // the "Continue" row
+      openBook(library.books()[lastBookIndex]);
+      return;
+    }
+    openFolder = folderSel - continueRows();
     bookSel = 0;
     bookTop = 0;
     showLibrary();
@@ -255,11 +302,15 @@ void turnPage(bool forward) {
     moved = forward ? reader.nextPage() : reader.prevPage();
   }
   if (!moved) return;
+  if (++pageTurns % kSaveEveryPages == 0) saveReadingPosition();
   renderBook();
   ui.present();
 }
 
 void closeBook() {
+  saveReadingPosition();
+  inkpop::saveLastBook(currentBook.c_str(), false);
+  currentBook = "";
   reader.close();
   epub.close();
   showLibrary(true);
@@ -292,6 +343,18 @@ void setup() {
   }
   library.scan();
   openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
+  lastActivity = millis();
+
+  // Go straight back into the book that was open when the reader went to sleep.
+  char last[256];
+  bool wasOpen = false;
+  if (inkpop::loadLastBook(last, sizeof(last), &wasOpen)) {
+    lastBookIndex = findBook(last);
+    if (wasOpen && lastBookIndex >= 0) {
+      openBook(library.books()[lastBookIndex]);
+      if (screen == Screen::Reader) return;
+    }
+  }
   showLibrary(true);
 }
 
@@ -301,6 +364,8 @@ void loop() {
   if (input.isPressed(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() >= kSleepHoldMs) {
     goToSleep();
   }
+  if (input.isTouchPressed() || input.wasAnyPressed() || input.wasHomeKeyPressed()) lastActivity = millis();
+  if (millis() - lastActivity > kAutoSleepMs) goToSleep();
 
   const bool left = input.wasPressed(InputManager::BTN_UP) || input.wasPressed(InputManager::BTN_LEFT);
   const bool right = input.wasPressed(InputManager::BTN_DOWN) || input.wasPressed(InputManager::BTN_RIGHT);

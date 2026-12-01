@@ -1,5 +1,6 @@
 #include "Ui.h"
 
+#include <math.h>
 #include <new>
 
 #include "fonts/InkPopBookFont.h"
@@ -44,6 +45,50 @@ void Ui::present(bool forceFull) {
     display_.displayBuffer(EInkDisplay::FAST_REFRESH);
     ++fastRefreshes_;
   }
+}
+
+void Ui::progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent) {
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  const int outer2 = radius * radius;
+  const int inner = radius - thickness;
+  const int inner2 = inner * inner;
+  const int thinInner2 = (radius - 1) * (radius - 1);
+  for (int16_t dy = -radius; dy <= radius; ++dy) {
+    for (int16_t dx = -radius; dx <= radius; ++dx) {
+      const int d2 = dx * dx + dy * dy;
+      if (d2 > outer2 || d2 < inner2) continue;
+      // Angle clockwise from 12 o'clock, 0..360.
+      float a = atan2f(static_cast<float>(dx), static_cast<float>(-dy)) * 57.29578f;
+      if (a < 0) a += 360.0f;
+      const bool done = a <= percent * 3.6f;
+      // The unread part of the ring is a thin outline only.
+      if (done || d2 >= thinInner2) {
+        canvas_->fill(Rect{static_cast<int16_t>(cx + dx), static_cast<int16_t>(cy + dy), 1, 1}, Paint::solid(Color::Black));
+      }
+    }
+  }
+}
+
+void drawBookFooter(Ui& ui, int16_t marginX, const char* title, const char* pageInfo, int percent) {
+  const int16_t w = ui.width();
+  const int16_t y = static_cast<int16_t>(ui.height() - kBookFooterH + 8);
+  ui.hline(marginX, static_cast<int16_t>(y - 6), static_cast<int16_t>(w - 2 * marginX));
+
+  constexpr int16_t kRingR = 11;
+  const int16_t lh = ui.lineHeight(FontSmall);
+  ui.progressRing(static_cast<int16_t>(w - marginX - kRingR), static_cast<int16_t>(y + lh / 2), kRingR, 4, percent);
+
+  char right[48];
+  if (pageInfo != nullptr && pageInfo[0] != '\0') {
+    snprintf(right, sizeof(right), "%s  \xC2\xB7  %d%%", pageInfo, percent);
+  } else {
+    snprintf(right, sizeof(right), "%d%%", percent);
+  }
+  const int16_t textRight = static_cast<int16_t>(w - marginX - 2 * kRingR - 10);
+  const int16_t rightW = ui.textWidth(FontSmall, right);
+  ui.text(Rect{marginX, y, static_cast<int16_t>(textRight - marginX - rightW - 14), lh}, title, FontSmall);
+  ui.text(Rect{marginX, y, static_cast<int16_t>(textRight - marginX), lh}, right, FontSmall, TextAlign::Right);
 }
 
 freeink::ui::Point Ui::touchToCanvas(float nx, float ny) const {

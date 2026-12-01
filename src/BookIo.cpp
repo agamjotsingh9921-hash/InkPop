@@ -103,6 +103,85 @@ bool SdCacheStorage::endWrite() {
   return ok;
 }
 
+// --------------------------------------------------------------- positions
+
+namespace {
+constexpr const char* kPosFolder = "/.inkpop/pos";
+constexpr const char* kLastBookFile = "/.inkpop/last.txt";
+
+void posPath(const char* bookPath, char* out, size_t cap) {
+  snprintf(out, cap, "%s/%08lx.txt", kPosFolder, static_cast<unsigned long>(pathId(bookPath)));
+}
+
+// Writes `text` to `path`, replacing the file.
+bool writeSmallFile(const char* path, const char* text) {
+  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
+  if (!f) {
+    Serial.printf("[inkpop] cannot write %s\n", path);
+    return false;
+  }
+  const size_t n = strlen(text);
+  const bool ok = f.write(reinterpret_cast<const uint8_t*>(text), n) == n;
+  f.close();
+  return ok;
+}
+
+// Reads up to cap-1 bytes of `path` into `out` (NUL-terminated).
+bool readSmallFile(const char* path, char* out, size_t cap) {
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  const int n = f.read(out, cap - 1);
+  f.close();
+  if (n <= 0) return false;
+  out[n] = '\0';
+  return true;
+}
+}  // namespace
+
+uint32_t pathId(const char* path) {
+  uint32_t h = 2166136261u;  // FNV-1a
+  for (const char* p = path; *p; ++p) h = (h ^ static_cast<uint8_t>(*p)) * 16777619u;
+  return h;
+}
+
+bool loadPosition(const char* bookPath, ReadingPosition* out) {
+  char path[48];
+  char text[48];
+  posPath(bookPath, path, sizeof(path));
+  unsigned long a = 0, b = 0;
+  if (!readSmallFile(path, text, sizeof(text)) || sscanf(text, "%lu %lu", &a, &b) != 2) return false;
+  out->a = static_cast<uint32_t>(a);
+  out->b = static_cast<uint32_t>(b);
+  return true;
+}
+
+void savePosition(const char* bookPath, const ReadingPosition& pos) {
+  if (!SdMan.exists(kPosFolder)) SdMan.mkdir(kPosFolder, true);
+  char path[48];
+  char text[48];
+  posPath(bookPath, path, sizeof(path));
+  snprintf(text, sizeof(text), "%lu %lu\n", static_cast<unsigned long>(pos.a), static_cast<unsigned long>(pos.b));
+  writeSmallFile(path, text);
+}
+
+bool loadLastBook(char* pathOut, size_t cap, bool* wasOpen) {
+  *wasOpen = false;
+  if (!readSmallFile(kLastBookFile, pathOut, cap)) return false;
+  char* nl = strchr(pathOut, '\n');  // file: "<path>\n<open|closed>\n"
+  if (nl != nullptr) {
+    *nl = '\0';
+    *wasOpen = strncmp(nl + 1, "open", 4) == 0;
+  }
+  return pathOut[0] == '/';
+}
+
+void saveLastBook(const char* bookPath, bool open) {
+  if (!SdMan.exists("/.inkpop")) SdMan.mkdir("/.inkpop", true);
+  char text[320];
+  snprintf(text, sizeof(text), "%s\n%s\n", bookPath, open ? "open" : "closed");
+  writeSmallFile(kLastBookFile, text);
+}
+
 // ------------------------------------------------------------------ memory
 
 void* allocLarge(size_t bytes) {

@@ -23,7 +23,8 @@ class EpubReader {
   using BusyCallback = void (*)(const char* message);
 
   bool begin();  // once at startup: allocates memory and loads the fonts
-  bool open(const char* path, const String& title, BusyCallback busy);
+  // `start` (optional) is a position saved earlier with position().
+  bool open(const char* path, const String& title, BusyCallback busy, const ReadingPosition* start = nullptr);
   void close();
   bool isOpen() const { return open_; }
 
@@ -31,9 +32,13 @@ class EpubReader {
   bool nextPage();
   bool prevPage();
 
+  // Chapter and character offset of the current page; stays valid when the
+  // layout changes (font size, margins), unlike page numbers.
+  ReadingPosition position() const;
+  int percent() const;  // rough progress through the whole book
+
  private:
   bool loadChapter(size_t spine);  // lays out the chapter if it isn't cached
-  void drawFooter(Ui& ui);
 
   // Working memory (PSRAM). Sizes follow the engine's guidance: the book
   // arena holds the ZIP catalog and table of contents, the scratch arena is

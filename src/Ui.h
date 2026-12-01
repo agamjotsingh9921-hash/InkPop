@@ -49,6 +49,9 @@ class Ui {
   // full refresh to clear e-ink ghosting.
   void present(bool forceFull = false);
 
+  // A ring that fills clockwise from the top as `percent` goes 0..100.
+  void progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent);
+
   // Touch arrives in panel coordinates; convert to portrait canvas coordinates.
   freeink::ui::Point touchToCanvas(float nx, float ny) const;
 
@@ -58,5 +61,10 @@ class Ui {
   freeink::ui::DisplayTarget* canvas_ = nullptr;
   uint8_t fastRefreshes_ = 0;
 };
+
+// The footer under a book page: title on the left; page info, percent and a
+// progress ring on the right.
+constexpr int16_t kBookFooterH = 40;
+void drawBookFooter(Ui& ui, int16_t marginX, const char* title, const char* pageInfo, int percent);
 
 }  // namespace inkpop

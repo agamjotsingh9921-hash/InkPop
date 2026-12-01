@@ -2,8 +2,8 @@
 
 Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
-> Status: **0.3, early test build.** Library, TXT and EPUB reading, and the
-> front light (brightness and warm/cool).
+> Status: **0.3.3, early test build.** Library folders, TXT and EPUB reading that
+> remembers your page, front light, battery level and a reading progress ring.
 
 ## Roadmap
 
@@ -12,6 +12,7 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 | 0.1 | Boot splash, buttons and touch, sleep |
 | 0.2 | Book list from the SD card, TXT books |
 | **0.3** | EPUB books, front light (brightness + warm/cool) |
+| **0.3.3** | Folders, scrolling, remembers your page, Continue reading, battery %, progress ring, auto-sleep |
 | 0.4 | Beam transfer, reading stats, progress ring |
 | 1.0 | Dictionary, highlights, reading presets, sleep-screen wallpapers |
 | 1.1 | Home-screen wallpaper, bookshelf, random book picker |
@@ -21,11 +22,11 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
 | Where | Action |
 |---|---|
-| Library | **Left / Right**: move. **Tap a book** or **press Power**: open |
+| Library | Opens with your SD card folders and a **Continue** row for the last book. **Left / Right**: move. **Tap** or **press Power**: open. **Swipe up/down**: scroll. **Home**: back to folders |
 | Reading | **Right** or tap the right half: next page. **Left** or tap the left half: previous page |
 | Reading | **Home key** or **press Power**: back to the library |
 | Library or reading | **Swipe down from the top edge**: front light shade. Slide or tap the bars to set brightness and warmth; swipe up, tap below it or press Power to close |
-| Anywhere | **Hold Power 1 second**: sleep. Press Power to wake |
+| Anywhere | **Hold Power 1 second**: sleep. Press Power to wake, straight back into your book. Sleeps by itself after 10 minutes untouched |
 
 Books are found in the SD card's top folder and one level of subfolders.
 The first time an EPUB chapter opens, InkPop lays it out and saves the pages in

@@ -22,6 +22,10 @@ void drawList(Ui& ui, const ListView& view, const std::vector<ListRow>& rows, in
   }
   ui.text(Rect{x, 24, static_cast<int16_t>(w - x - kPad), ui.lineHeight(FontTitle)}, view.title, FontTitle);
   const int16_t titleW = ui.textWidth(FontTitle, view.title);
+  if (view.corner != nullptr) {
+    ui.text(Rect{kPad, 36, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.corner, FontSmall,
+            TextAlign::Right);
+  }
   if (view.subtitle != nullptr && x + titleW + 14 < w - kPad - 60) {
     ui.text(Rect{static_cast<int16_t>(x + titleW + 14), 36, static_cast<int16_t>(w - kPad - (x + titleW + 14)),
                  ui.lineHeight(FontSmall)},
