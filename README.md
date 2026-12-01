@@ -2,9 +2,10 @@
 
 Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
-> Status: **0.5, early test build.** Home screen with reading stats, status bar,
-> library folders, TXT and EPUB reading with covers, chapters, bookmarks, reading
-> settings, front light, dark mode and saved progress.
+> Status: **0.6, early test build.** Home screen with reading stats and the Origami
+> Fold streak, achievements, highlights, Beam Wi-Fi transfer, library filters and a
+> random book picker, Settings, TXT and EPUB reading with covers, chapters,
+> bookmarks, front light, dark mode and saved progress.
 
 ## Roadmap
 
@@ -16,23 +17,23 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 | **0.3.3** | Folders, scrolling, remembers your page, Continue reading, battery %, progress ring, auto-sleep |
 | **0.4** | Home screen, reading settings (text size, margins, spacing, font, alignment), themed covers for the 30 built-in classics, faster book preparation |
 | **0.5** | Status bar (date, time, battery), reading stats on the home screen and a stats page, chapters and Go to %, tabbed reader menu (Text / Layout / Go to / Marks) with bookmarks, dark mode, sleep screen with your book's cover or /sleep.bmp |
-| 0.6 | Beam transfer |
-| 1.0 | Dictionary, highlights, reading presets, sleep-screen wallpapers |
-| 1.1 | Home-screen wallpaper, bookshelf, random book picker |
-| 1.2 | Origami Fold streak, achievements |
+| **0.6** | Highlights, English hyphenation, random book picker, mark as finished with Reading / Finished / New filters, Origami Fold streak, 18 achievements, Beam Wi-Fi transfer (QR codes + PIN), clock set from your phone, Settings page |
+| Next | Dictionary, auto page turn, landscape, full TXT reader, bookshelf view, search, home-screen wallpaper |
 
 ## Controls (X4 Pro)
 
 | Where | Action |
 |---|---|
-| Library | Opens with your SD card folders and a **Continue** row for the last book. **Left / Right**: move. **Tap** or **press Power**: open. **Swipe up/down**: scroll. **Home**: back to folders |
+| Library | Opens with **Continue**, **Pick a random book**, **Beam books from your phone**, then your SD card folders. **Left / Right**: move. **Tap** or **press Power**: open. **Swipe up/down**: scroll. **Home**: back to folders. Inside a folder, **All / Reading / Finished / New** filter the books |
+| Beam | Scan the first QR code to join InkPop's Wi-Fi, the second to open the page, then type the PIN. Pick a folder and send `.epub` / `.txt` books, or a `.bmp` picture for the sleep screen. Connecting also sets InkPop's clock from your phone |
+| Reading | **Hold a word** to start a highlight, tap the last word, then **Save**. Highlights are underlined and listed under Menu > Bookmarks > Highlights |
 | Reading | **Right** or tap the right half: next page. **Left** or tap the left half: previous page |
 | Home | **Tap the cover** or **Continue reading** (or press Power): back into your book. **Library**: all your books |
-| Home | **Tap the stats**: reading stats page |
+| Home | **Tap the stats**: reading stats page, then **Achievements**. The paper figure shows your reading streak: it folds into a boat at 7 days, a crane at 30 and a dragon at 100. **Settings**: sleep time, refresh, button swap, clock style and more |
 | Reading | **Home key** or **press Power**: back to the home screen. **Swipe up from the bottom** (EPUB): reader menu with Text, Layout, Go to (chapters, %) and Marks (bookmarks) |
-| Anywhere | **Swipe down from the top**: book info, front light, Dark mode, Home. Put a picture named `sleep.bmp` on the SD card to use it as the sleep screen |
+| Anywhere | **Swipe down from the top**: book info, front light, Dark mode, Home, Settings. Put a picture named `sleep.bmp` on the SD card to use it as the sleep screen |
 | Library or reading | **Swipe down from the top edge**: front light shade. Slide or tap the bars to set brightness and warmth; swipe up, tap below it or press Power to close |
-| Anywhere | **Hold Power 1 second**: sleep. Press Power to wake, straight back into your book. Sleeps by itself after 10 minutes untouched |
+| Anywhere | **Hold Power 1 second**: sleep. Press Power to wake, straight back into your book. Sleeps by itself after 10 minutes untouched (change it in Settings) |
 
 Books are found in the SD card's top folder and one level of subfolders.
 The first time an EPUB chapter opens, InkPop lays it out and saves the pages in
