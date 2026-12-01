@@ -1,0 +1,148 @@
+#include "BookIo.h"
+
+#include <Arduino.h>
+#include <SDCardManager.h>
+
+#if defined(ESP_PLATFORM)
+#include <esp_heap_caps.h>
+#endif
+
+namespace inkpop {
+
+// ------------------------------------------------------------- book source
+
+bool SdBookSource::open(const char* path) {
+  close();
+  if (!SdMan.openFileForRead("EPUB", path, file_)) return false;
+  size_ = file_.fileSize();
+  return true;
+}
+
+void SdBookSource::close() {
+  if (file_) file_.close();
+  size_ = 0;
+}
+
+int32_t SdBookSource::readAt(uint64_t offset, void* dst, uint32_t len) {
+  if (!file_ || !file_.seekSet(offset)) return -1;
+  return static_cast<int32_t>(file_.read(dst, len));
+}
+
+// ----------------------------------------------------------- cache storage
+
+bool SdCacheStorage::openFolder(const char* folder) {
+  close();
+  snprintf(folder_, sizeof(folder_), "%s", folder);
+  if (!SdMan.exists(folder_) && !SdMan.mkdir(folder_, true)) {
+    Serial.printf("[inkpop] cannot create cache folder %s\n", folder_);
+    return false;
+  }
+  return true;
+}
+
+void SdCacheStorage::close() {
+  if (readFile_) readFile_.close();
+  if (writeFile_) writeFile_.close();
+  readName_[0] = '\0';
+}
+
+const char* SdCacheStorage::path(const char* name) {
+  snprintf(path_, sizeof(path_), "%s/%s", folder_, name);
+  return path_;
+}
+
+bool SdCacheStorage::openForRead(const char* name) {
+  // Page turns read the same chapter file repeatedly; keep it open.
+  if (readFile_ && strcmp(readName_, name) == 0) return true;
+  if (readFile_) readFile_.close();
+  readName_[0] = '\0';
+  readFile_ = SdMan.open(path(name), O_RDONLY);
+  if (!readFile_) return false;
+  snprintf(readName_, sizeof(readName_), "%s", name);
+  return true;
+}
+
+bool SdCacheStorage::exists(const char* name) { return SdMan.exists(path(name)); }
+
+bool SdCacheStorage::remove(const char* name) {
+  if (strcmp(readName_, name) == 0 && readFile_) {
+    readFile_.close();
+    readName_[0] = '\0';
+  }
+  return SdMan.remove(path(name));
+}
+
+int64_t SdCacheStorage::fileSize(const char* name) {
+  if (!openForRead(name)) return -1;
+  return static_cast<int64_t>(readFile_.fileSize());
+}
+
+int32_t SdCacheStorage::readAt(const char* name, uint32_t offset, void* dst, uint32_t len) {
+  if (!openForRead(name) || !readFile_.seekSet(offset)) return -1;
+  return static_cast<int32_t>(readFile_.read(dst, len));
+}
+
+bool SdCacheStorage::beginWrite(const char* name) {
+  if (strcmp(readName_, name) == 0 && readFile_) {
+    readFile_.close();  // about to replace the file we were reading
+    readName_[0] = '\0';
+  }
+  writeFile_ = SdMan.open(path(name), O_WRONLY | O_CREAT | O_TRUNC);
+  if (!writeFile_) Serial.printf("[inkpop] cannot write %s\n", path_);
+  return static_cast<bool>(writeFile_);
+}
+
+bool SdCacheStorage::write(const void* data, uint32_t len) {
+  return writeFile_ && writeFile_.write(static_cast<const uint8_t*>(data), len) == len;
+}
+
+bool SdCacheStorage::endWrite() {
+  if (!writeFile_) return false;
+  const bool ok = writeFile_.sync();
+  writeFile_.close();
+  return ok;
+}
+
+// ------------------------------------------------------------------ memory
+
+void* allocLarge(size_t bytes) {
+#if defined(ESP_PLATFORM)
+  void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (p == nullptr) Serial.printf("[inkpop] PSRAM allocation of %u bytes failed\n", static_cast<unsigned>(bytes));
+  return p;
+#else
+  return malloc(bytes);
+#endif
+}
+
+void freeLarge(void* p) { free(p); }
+
+// ------------------------------------------------------------------- fonts
+
+#if defined(ESP_PLATFORM)
+// Embedded by PlatformIO (board_build.embed_files in platformio.ini).
+extern const uint8_t regular_start[] asm("_binary_assets_fonts_LiberationSerif_Regular_ttf_start");
+extern const uint8_t regular_end[] asm("_binary_assets_fonts_LiberationSerif_Regular_ttf_end");
+extern const uint8_t bold_start[] asm("_binary_assets_fonts_LiberationSerif_Bold_ttf_start");
+extern const uint8_t bold_end[] asm("_binary_assets_fonts_LiberationSerif_Bold_ttf_end");
+extern const uint8_t italic_start[] asm("_binary_assets_fonts_LiberationSerif_Italic_ttf_start");
+extern const uint8_t italic_end[] asm("_binary_assets_fonts_LiberationSerif_Italic_ttf_end");
+extern const uint8_t bolditalic_start[] asm("_binary_assets_fonts_LiberationSerif_BoldItalic_ttf_start");
+extern const uint8_t bolditalic_end[] asm("_binary_assets_fonts_LiberationSerif_BoldItalic_ttf_end");
+
+bool bookFace(FaceStyle style, const uint8_t** data, uint32_t* len) {
+  const uint8_t* s = regular_start;
+  const uint8_t* e = regular_end;
+  switch (style) {
+    case FaceStyle::Regular: break;
+    case FaceStyle::Bold: s = bold_start; e = bold_end; break;
+    case FaceStyle::Italic: s = italic_start; e = italic_end; break;
+    case FaceStyle::BoldItalic: s = bolditalic_start; e = bolditalic_end; break;
+  }
+  *data = s;
+  *len = static_cast<uint32_t>(e - s);
+  return *len > 0;
+}
+#endif
+
+}  // namespace inkpop

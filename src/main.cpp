@@ -1,4 +1,4 @@
-// InkPop 0.2: book list and TXT reading.
+// InkPop 0.3: book list, TXT and EPUB reading, front light.
 //
 // Screens: splash -> library (books on the SD card) -> reader.
 // X4 Pro controls:
@@ -16,6 +16,7 @@
 #include <PowerManager.h>
 #include <XteinkDetect.h>
 
+#include "EpubReader.h"
 #include "Library.h"
 #include "Light.h"
 #include "LibraryScreen.h"
@@ -29,6 +30,10 @@ using inkpop::BookFormat;
 using inkpop::Color;
 using inkpop::Rect;
 using inkpop::TextAlign;
+
+// Book layout and rendering need more stack than Arduino's default. Must be at
+// global scope so it overrides the framework's default.
+SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 
 namespace {
 
@@ -44,6 +49,8 @@ InputManager input;
 inkpop::Ui ui(display);
 inkpop::Library library;
 inkpop::TxtReader reader;
+inkpop::EpubReader epub;
+bool readingEpub = false;  // which reader the Reader screen shows
 inkpop::Light light;
 
 enum class Screen : uint8_t { Library, Reader, Notice, Light };
@@ -61,6 +68,7 @@ void showImage(const uint8_t* image) {
 [[noreturn]] void goToSleep() {
   Serial.println("[inkpop] going to sleep");
   reader.close();
+  epub.close();
   light.prepareForSleep();
   showImage(kSleepScreen);
   display.deepSleep();
@@ -89,20 +97,35 @@ void showNotice(const char* message) {
   ui.present();
 }
 
+void renderBook() {
+  if (readingEpub) {
+    epub.render(ui);
+  } else {
+    reader.render(ui);
+  }
+}
+
+// Shown while an EPUB chapter is laid out for the first time.
+void showBusy(const char* message) {
+  ui.clear();
+  const int16_t w = ui.width();
+  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(w - 2 * kPad), 30}, message,
+          inkpop::FontUi, TextAlign::Center);
+  ui.present();
+}
+
 void openSelected() {
   const auto& books = library.books();
   if (selected < 0 || selected >= static_cast<int>(books.size())) return;
   const Book& b = books[selected];
-  if (b.format == BookFormat::Epub) {
-    showNotice("EPUB books arrive in InkPop 0.3");
-    return;
-  }
-  if (!reader.open(b.path.c_str(), b.title)) {
-    showNotice("Couldn't open this book");
+  readingEpub = b.format == BookFormat::Epub;
+  const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy) : reader.open(b.path.c_str(), b.title);
+  if (!ok) {
+    showNotice(readingEpub ? "Couldn't open this EPUB" : "Couldn't open this book");
     return;
   }
   screen = Screen::Reader;
-  reader.render(ui);
+  renderBook();
   ui.present(true);
 }
 
@@ -123,9 +146,9 @@ void showLightPanel() {
 }
 
 void closeLightPanel() {
-  if (lightReturn == Screen::Reader && reader.isOpen()) {
+  if (lightReturn == Screen::Reader && (reader.isOpen() || epub.isOpen())) {
     screen = Screen::Reader;
-    reader.render(ui);
+    renderBook();
     ui.present();
   } else {
     showLibrary();
@@ -135,14 +158,20 @@ void closeLightPanel() {
 // ----------------------------------------------------------------- reader
 
 void turnPage(bool forward) {
-  const bool moved = forward ? reader.nextPage() : reader.prevPage();
+  bool moved;
+  if (readingEpub) {
+    moved = forward ? epub.nextPage() : epub.prevPage();
+  } else {
+    moved = forward ? reader.nextPage() : reader.prevPage();
+  }
   if (!moved) return;
-  reader.render(ui);
+  renderBook();
   ui.present();
 }
 
 void closeBook() {
   reader.close();
+  epub.close();
   showLibrary(true);
 }
 

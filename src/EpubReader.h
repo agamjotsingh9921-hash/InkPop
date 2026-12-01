@@ -1,0 +1,68 @@
+#pragma once
+// EPUB book reader built on the FreeInkBook engine.
+//
+// Each chapter is laid out once into a cache file in the book's own folder on
+// the SD card (/.inkpop/<id>/). Opening a chapter that is already cached and
+// turning pages only reads small page records, so page turns are quick. The
+// cache rebuilds itself automatically if the layout settings change.
+
+#include <FreeInkBook.h>
+#include <WString.h>
+#include <cache/PageCache.h>
+#include <render/TtfFont.h>
+
+#include "BookIo.h"
+#include "Ui.h"
+
+namespace inkpop {
+
+class EpubReader {
+ public:
+  // Called before a chapter that isn't cached yet is laid out, so the screen
+  // can show "Preparing..." during the wait.
+  using BusyCallback = void (*)(const char* message);
+
+  bool begin();  // once at startup: allocates memory and loads the fonts
+  bool open(const char* path, const String& title, BusyCallback busy);
+  void close();
+  bool isOpen() const { return open_; }
+
+  void render(Ui& ui);
+  bool nextPage();
+  bool prevPage();
+
+ private:
+  bool loadChapter(size_t spine);  // lays out the chapter if it isn't cached
+  void drawFooter(Ui& ui);
+
+  // Working memory (PSRAM). Sizes follow the engine's guidance: the book
+  // arena holds the ZIP catalog and table of contents, the scratch arena is
+  // reused by layout and rendering, the glyph arena caches rasterized letters.
+  static constexpr size_t kBookArena = 512 * 1024;
+  static constexpr size_t kScratchArena = 512 * 1024;
+  static constexpr size_t kIndexArena = 128 * 1024;
+  static constexpr size_t kGlyphArena = 96 * 1024;  // per face
+
+  bool ready_ = false;
+  bool open_ = false;
+  String title_;
+  BusyCallback busy_ = nullptr;
+
+  SdBookSource source_;
+  SdCacheStorage cache_;
+  freeink::book::Book book_;
+  freeink::book::Arena bookArena_;
+  freeink::book::Arena scratch_;
+  freeink::book::Arena indexArena_;
+  freeink::book::Arena glyphArenas_[4];
+  freeink::book::TtfFont faces_[4];
+  freeink::book::FontChain fonts_;
+  freeink::book::LayoutParams params_;
+  uint32_t generation_ = 0;
+
+  freeink::book::PageCacheReader chapter_;
+  size_t spine_ = 0;
+  uint32_t page_ = 0;
+};
+
+}  // namespace inkpop

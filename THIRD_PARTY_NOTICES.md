@@ -10,6 +10,11 @@ require these notices to be kept with any copy of the firmware or its source.
   attribution notice (including the OpenX4 E-Paper Community SDK, MIT) is in
   `freeink-sdk/NOTICE`.
 
+The SDK's EPUB engine (FreeInkBook) bundles small third-party libraries, each
+with its license in `freeink-sdk/libs/book/FreeInkBook/third_party/`: Expat (MIT),
+miniz (MIT), libunibreak (zlib), pngle (MIT), TJpgDec (permissive, ChaN) and
+stb_truetype (MIT / public domain).
+
 ## Arduino-ESP32 and ESP-IDF (Espressif)
 
 - Arduino-ESP32: https://github.com/espressif/arduino-esp32 (LGPL-2.1)
@@ -28,5 +33,8 @@ The firmware embeds bitmap versions of these fonts (generated into `src/fonts/`)
 
 - **Inter** (menus and titles), Copyright 2016 The Inter Project Authors.
   SIL Open Font License 1.1: https://openfontlicense.org
-- **DejaVu Serif** (book text), Copyright Bitstream, Inc. and DejaVu changes in
+- **Liberation Serif** (EPUB text; embedded as TrueType files from `assets/fonts/`),
+  Copyright (c) 2012 Red Hat, Inc. SIL Open Font License 1.1; full text in
+  `assets/fonts/LICENSE-LiberationSerif.txt`.
+- **DejaVu Serif** (TXT text), Copyright Bitstream, Inc. and DejaVu changes in
   the public domain. Bitstream Vera Fonts license: https://dejavu-fonts.github.io/License.html

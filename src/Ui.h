@@ -39,6 +39,12 @@ class Ui {
   void fill(Rect r, Color c) { canvas_->fill(r, Paint::solid(c)); }
   void hline(int16_t x, int16_t y, int16_t w, uint8_t thickness = 1);
 
+  // The raw panel framebuffer, for renderers that draw into it directly.
+  uint8_t* framebuffer() { return display_.getFrameBuffer(); }
+  int16_t panelWidth() const { return static_cast<int16_t>(display_.getDisplayWidth()); }
+  int16_t panelHeight() const { return static_cast<int16_t>(display_.getDisplayHeight()); }
+  int16_t panelWidthBytes() const { return static_cast<int16_t>(display_.getDisplayWidthBytes()); }
+
   // Push the framebuffer to the panel. Every Nth fast refresh is promoted to a
   // full refresh to clear e-ink ghosting.
   void present(bool forceFull = false);

@@ -2,16 +2,16 @@
 
 Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
-> Status: **0.2, early test build.** Shows the books on your SD card and opens
-> TXT books. EPUB books arrive in 0.3.
+> Status: **0.3, early test build.** Library, TXT and EPUB reading, and the
+> front light (brightness and warm/cool).
 
 ## Roadmap
 
 | Version | What works |
 |---|---|
 | 0.1 | Boot splash, buttons and touch, sleep |
-| **0.2** | Book list from the SD card, TXT books |
-| 0.3 | EPUB books, front light (brightness + warm/cool) |
+| 0.2 | Book list from the SD card, TXT books |
+| **0.3** | EPUB books, front light (brightness + warm/cool) |
 | 0.4 | Beam transfer, reading stats, progress ring |
 | 1.0 | Dictionary, highlights, reading presets, sleep-screen wallpapers |
 | 1.1 | Home-screen wallpaper, bookshelf, random book picker |
@@ -21,12 +21,14 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
 | Where | Action |
 |---|---|
-| Library | **Left / Right**: move. **Tap a book** or **press Power**: open |
+| Library | **Left / Right**: move. **Tap a book** or **press Power**: open. **Tap Light**: front light |
 | Reading | **Right** or tap the right half: next page. **Left** or tap the left half: previous page |
-| Reading | **Tap the top of the screen**, the **Home key** or **press Power**: back to the library |
+| Reading | **Tap the top of the page**: front light. **Home key** or **press Power**: back to the library |
 | Anywhere | **Hold Power 1 second**: sleep. Press Power to wake |
 
 Books are found in the SD card's top folder and one level of subfolders.
+The first time an EPUB chapter opens, InkPop lays it out and saves the pages in
+a hidden `.inkpop` folder on the card, so later page turns are quick.
 
 ## Install (X4 Pro only)
 

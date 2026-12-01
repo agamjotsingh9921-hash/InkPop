@@ -51,7 +51,7 @@ void drawLibrary(Ui& ui, const Library& library, int selected, int& topRow) {
         ui.fill(Rect{row.x, static_cast<int16_t>(row.y + 4), row.width, static_cast<int16_t>(kLibraryRowH - 8)},
                 Color::Black);
       }
-      const char* tag = b.format == BookFormat::Txt ? "TXT" : "EPUB \xC2\xB7 soon";
+      const char* tag = b.format == BookFormat::Txt ? "TXT" : "EPUB";
       const int16_t tagW = ui.textWidth(FontSmall, tag);
       const int16_t textY = static_cast<int16_t>(row.y + (kLibraryRowH - ui.lineHeight(FontUi)) / 2);
       ui.text(Rect{static_cast<int16_t>(row.x + 12), textY, static_cast<int16_t>(row.width - tagW - 36),
