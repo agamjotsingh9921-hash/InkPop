@@ -215,7 +215,16 @@ int findBook(const char* path) {
 void openBook(const Book& b) {
   readingEpub = b.format == BookFormat::Epub;
   inkpop::ReadingPosition saved;
-  const bool resume = inkpop::loadPosition(b.path.c_str(), &saved);
+  bool resume = inkpop::loadPosition(b.path.c_str(), &saved);
+  inkpop::CrossInkPosition old;
+  if (!resume && readingEpub && inkpop::importCrossInkPosition(b.path.c_str(), &old)) {
+    // First time in InkPop: continue where CrossInk left off (same chapter,
+    // same share of the chapter; page layouts differ between the two).
+    saved.a = old.spine;
+    const uint32_t frac = old.pageCount > 0 ? (old.page * 65536u) / old.pageCount : 0;
+    saved.b = inkpop::EpubReader::kFractionFlag | (frac > 0xFFFF ? 0xFFFF : frac);
+    resume = true;
+  }
   const inkpop::ReadingPosition* start = resume ? &saved : nullptr;
   const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy, start)
                               : reader.open(b.path.c_str(), b.title, start);

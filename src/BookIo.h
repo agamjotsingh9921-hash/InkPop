@@ -63,6 +63,16 @@ void savePosition(const char* bookPath, const ReadingPosition& pos);
 bool loadLastBook(char* pathOut, size_t cap, bool* wasOpen);
 void saveLastBook(const char* bookPath, bool open);
 
+// Reading position saved by the CrossInk / CrossPoint firmware for this book,
+// so switching to InkPop doesn't lose your place. Found by matching the book's
+// path in /.crosspoint/epub_*/progress-path.bin, then reading progress.bin.
+struct CrossInkPosition {
+  uint32_t spine = 0;
+  uint32_t page = 0;
+  uint32_t pageCount = 0;  // 0 when the old file didn't record it
+};
+bool importCrossInkPosition(const char* bookPath, CrossInkPosition* out);
+
 // Large working buffers: PSRAM on the device, normal memory elsewhere.
 void* allocLarge(size_t bytes);
 void freeLarge(void* p);

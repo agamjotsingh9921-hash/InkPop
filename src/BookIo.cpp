@@ -182,6 +182,113 @@ void saveLastBook(const char* bookPath, bool open) {
   writeSmallFile(kLastBookFile, text);
 }
 
+// ----------------------------------------------------- CrossInk positions
+
+namespace {
+
+uint16_t le16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+uint32_t le32(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
+         (static_cast<uint32_t>(p[3]) << 24);
+}
+
+// IEEE CRC-32, used by CrossInk's progress records.
+uint32_t crc32(const uint8_t* data, size_t len) {
+  uint32_t c = 0xFFFFFFFFu;
+  for (size_t i = 0; i < len; ++i) {
+    c ^= data[i];
+    for (int k = 0; k < 8; ++k) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return ~c;
+}
+
+// Reads one progress slot. Versioned records (20 bytes) carry a sequence
+// number; legacy 4/6/10-byte records count as sequence 0.
+bool readProgressSlot(const char* path, CrossInkPosition* out, uint32_t* seq, bool* versioned) {
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  uint8_t b[20];
+  const int n = f.read(b, sizeof(b));
+  f.close();
+  if (n >= 20 && b[10] == 0xC5) {
+    if (crc32(b, 16) != le32(b + 16)) return false;
+    out->spine = le16(b);
+    out->page = le16(b + 2);
+    out->pageCount = le16(b + 4);
+    *seq = le32(b + 12);
+    *versioned = true;
+    return true;
+  }
+  if (n == 4 || n == 6 || n == 10) {
+    out->spine = le16(b);
+    out->page = le16(b + 2);
+    out->pageCount = n >= 6 ? le16(b + 4) : 0;
+    *seq = 0;
+    *versioned = false;
+    return true;
+  }
+  return false;
+}
+
+// True when the file at `path` mentions `bookPath` (the stored book path).
+bool fileMentions(const char* path, const char* bookPath) {
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  char buf[1100];
+  const int n = f.read(buf, sizeof(buf));
+  f.close();
+  const size_t len = strlen(bookPath);
+  if (n <= 0 || len == 0) return false;
+  for (int i = 0; i + static_cast<int>(len) <= n; ++i) {
+    if (memcmp(buf + i, bookPath, len) == 0) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+bool importCrossInkPosition(const char* bookPath, CrossInkPosition* out) {
+  FsFile dir = SdMan.open("/.crosspoint", O_RDONLY);
+  if (!dir || !dir.isDir()) return false;
+  char name[64];
+  char path[160];
+  bool found = false;
+  FsFile entry;
+  while (!found && entry.openNext(&dir, O_RDONLY)) {
+    entry.getName(name, sizeof(name));
+    const bool isDir = entry.isDir();
+    entry.close();
+    if (!isDir || strncmp(name, "epub_", 5) != 0) continue;
+    snprintf(path, sizeof(path), "/.crosspoint/%s/progress-path.bin", name);
+    if (!fileMentions(path, bookPath)) continue;
+
+    // Newest valid slot wins: progress.bin or progress.bin.bak.
+    CrossInkPosition a, b;
+    uint32_t seqA = 0, seqB = 0;
+    bool verA = false, verB = false;
+    snprintf(path, sizeof(path), "/.crosspoint/%s/progress.bin", name);
+    const bool okA = readProgressSlot(path, &a, &seqA, &verA);
+    snprintf(path, sizeof(path), "/.crosspoint/%s/progress.bin.bak", name);
+    const bool okB = readProgressSlot(path, &b, &seqB, &verB);
+    if (okA && okB) {
+      const bool bNewer = (verB && !verA) || (verA == verB && static_cast<int32_t>(seqB - seqA) > 0);
+      *out = bNewer ? b : a;
+    } else if (okA || okB) {
+      *out = okA ? a : b;
+    } else {
+      continue;
+    }
+    found = true;
+  }
+  dir.close();
+  if (found) {
+    Serial.printf("[inkpop] CrossInk position for %s: chapter %u page %u/%u\n", bookPath,
+                  static_cast<unsigned>(out->spine), static_cast<unsigned>(out->page),
+                  static_cast<unsigned>(out->pageCount));
+  }
+  return found;
+}
+
 // ------------------------------------------------------------------ memory
 
 void* allocLarge(size_t bytes) {

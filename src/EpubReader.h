@@ -36,6 +36,9 @@ class EpubReader {
   // layout changes (font size, margins), unlike page numbers. The cover page
   // is stored as chapter kCoverPosition.
   static constexpr uint32_t kCoverPosition = 0xFFFFFFFFu;
+  // A position whose character offset has this bit set holds a fraction of
+  // the chapter (0..65535) instead, e.g. one imported from CrossInk.
+  static constexpr uint32_t kFractionFlag = 0x80000000u;
   ReadingPosition position() const;
   int percent() const;  // rough progress through the whole book
 

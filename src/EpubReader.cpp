@@ -115,7 +115,12 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     onCover_ = true;
   } else if (start != nullptr && start->a < book_.spineCount() && loadChapter(start->a) &&
              chapter_.pageCount() > 0) {
-    page_ = chapter_.pageForChar(start->b);
+    if (start->b & kFractionFlag) {
+      const uint32_t frac = start->b & 0xFFFFu;
+      page_ = static_cast<uint32_t>((static_cast<uint64_t>(frac) * chapter_.pageCount()) / 65536u);
+    } else {
+      page_ = chapter_.pageForChar(start->b);
+    }
     if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
     open_ = true;
     return true;
