@@ -16,3 +16,17 @@ require these notices to be kept with any copy of the firmware or its source.
 - ESP-IDF: https://github.com/espressif/esp-idf (Apache-2.0)
 - Pulled in at build time by PlatformIO. InkPop's full source code is provided, so it
   can be rebuilt and relinked against modified versions of these libraries.
+
+## SdFat
+
+- Source: https://github.com/greiman/SdFat (pulled in by PlatformIO for SD card access)
+- License: MIT, Copyright (c) 2011-2024 Bill Greiman.
+
+## Fonts
+
+The firmware embeds bitmap versions of these fonts (generated into `src/fonts/`):
+
+- **Inter** (menus and titles), Copyright 2016 The Inter Project Authors.
+  SIL Open Font License 1.1: https://openfontlicense.org
+- **DejaVu Serif** (book text), Copyright Bitstream, Inc. and DejaVu changes in
+  the public domain. Bitstream Vera Fonts license: https://dejavu-fonts.github.io/License.html

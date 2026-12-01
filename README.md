@@ -2,20 +2,31 @@
 
 Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 
-> Status: **0.1, early test build.** It boots, shows the InkPop splash screen,
-> responds to buttons and touch, and sleeps. It can't open books yet.
+> Status: **0.2, early test build.** Shows the books on your SD card and opens
+> TXT books. EPUB books arrive in 0.3.
 
 ## Roadmap
 
 | Version | What works |
 |---|---|
-| **0.1** | Boot splash, buttons and touch, sleep |
-| 0.2 | Book list from the SD card, TXT books |
+| 0.1 | Boot splash, buttons and touch, sleep |
+| **0.2** | Book list from the SD card, TXT books |
 | 0.3 | EPUB books |
 | 0.4 | Beam transfer, reading stats, progress ring |
 | 1.0 | Dictionary, highlights, reading presets, sleep-screen wallpapers |
 | 1.1 | Home-screen wallpaper, bookshelf, random book picker |
 | 1.2 | Origami Fold streak, achievements |
+
+## Controls (X4 Pro)
+
+| Where | Action |
+|---|---|
+| Library | **Left / Right**: move. **Tap a book** or **press Power**: open |
+| Reading | **Right** or tap the right half: next page. **Left** or tap the left half: previous page |
+| Reading | **Tap the top of the screen**, the **Home key** or **press Power**: back to the library |
+| Anywhere | **Hold Power 1 second**: sleep. Press Power to wake |
+
+Books are found in the SD card's top folder and one level of subfolders.
 
 ## Install (X4 Pro only)
 

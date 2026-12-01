@@ -1,0 +1,56 @@
+#pragma once
+// InkPop drawing helpers: one portrait canvas over the panel framebuffer, with
+// InkPop's font slots. Everything is drawn in logical portrait coordinates.
+
+#include <EInkDisplay.h>
+#include <FreeInkUIDisplayTarget.h>
+
+namespace inkpop {
+
+using freeink::ui::Color;
+using freeink::ui::Paint;
+using freeink::ui::Rect;
+using freeink::ui::TextAlign;
+using freeink::ui::TextStyle;
+
+// Font slots on the canvas.
+enum Font : freeink::ui::FontId {
+  FontSmall = 0,  // Inter 16: status lines, hints
+  FontUi = 1,     // Inter 20: list rows, buttons
+  FontTitle = 2,  // Inter Bold 30: screen titles
+  FontBook = 3,   // DejaVu Serif 22: book text
+};
+
+class Ui {
+ public:
+  explicit Ui(EInkDisplay& display) : display_(display) {}
+
+  // Call once after display.begin(), when the framebuffer exists.
+  bool begin();
+
+  freeink::ui::DisplayTarget& canvas() { return *canvas_; }
+  int16_t width() const { return canvas_->logicalWidth(); }
+  int16_t height() const { return canvas_->logicalHeight(); }
+  int16_t lineHeight(Font f) const { return canvas_->lineHeight(f); }
+  int16_t textWidth(Font f, const char* s) const { return canvas_->measureText(f, s, TextStyle{}).width; }
+
+  void clear() { canvas_->fill(Rect{0, 0, width(), height()}, Paint::solid(Color::White)); }
+  void text(Rect r, const char* s, Font f, TextAlign align = TextAlign::Left, bool inverted = false);
+  void fill(Rect r, Color c) { canvas_->fill(r, Paint::solid(c)); }
+  void hline(int16_t x, int16_t y, int16_t w, uint8_t thickness = 1);
+
+  // Push the framebuffer to the panel. Every Nth fast refresh is promoted to a
+  // full refresh to clear e-ink ghosting.
+  void present(bool forceFull = false);
+
+  // Touch arrives in panel coordinates; convert to portrait canvas coordinates.
+  freeink::ui::Point touchToCanvas(float nx, float ny) const;
+
+ private:
+  static constexpr uint8_t kFullRefreshEvery = 10;
+  EInkDisplay& display_;
+  freeink::ui::DisplayTarget* canvas_ = nullptr;
+  uint8_t fastRefreshes_ = 0;
+};
+
+}  // namespace inkpop
