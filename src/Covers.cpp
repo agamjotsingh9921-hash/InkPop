@@ -294,7 +294,8 @@ void saveBookCard(const char* bookPath, const BookCard& card) {
   FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
   if (!f) return;
   char text[400];
-  const int n = snprintf(text, sizeof(text), "%s\n%s\n%d\n", card.title.c_str(), card.author.c_str(), card.percent);
+  const int n = snprintf(text, sizeof(text), "%s\n%s\n%d\n%d\n", card.title.c_str(), card.author.c_str(), card.percent,
+                         card.finished ? 1 : 0);
   f.write(reinterpret_cast<const uint8_t*>(text), static_cast<size_t>(n > 0 ? n : 0));
   f.close();
 }
@@ -317,6 +318,8 @@ bool loadBookCard(const char* bookPath, BookCard* card) {
   card->title = text;
   card->author = line2;
   card->percent = line3 != nullptr ? atoi(line3) : 0;
+  char* line4 = line3 != nullptr ? strchr(line3, '\n') : nullptr;
+  card->finished = line4 != nullptr && atoi(line4 + 1) == 1;
   return true;
 }
 

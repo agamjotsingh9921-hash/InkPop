@@ -6,7 +6,27 @@ constexpr int16_t kPad = 22;
 constexpr int16_t kScrollBarW = 6;
 }  // namespace
 
-int libraryRowsPerPage(const Ui& ui) { return (ui.height() - kLibraryHeaderH - kLibraryFooterH) / kLibraryRowH; }
+int16_t listTop(bool hasChips) { return static_cast<int16_t>(kLibraryHeaderH + (hasChips ? kChipRowH : 0)); }
+
+int libraryRowsPerPage(const Ui& ui, bool hasChips) {
+  return (ui.height() - listTop(hasChips) - kLibraryFooterH) / kLibraryRowH;
+}
+
+namespace {
+Rect chipRect(const Ui& ui, int count, int i) {
+  const int16_t gap = 8;
+  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - gap * (count - 1)) / count);
+  return Rect{static_cast<int16_t>(kPad + i * (w + gap)), static_cast<int16_t>(kLibraryHeaderH + 4), w, 38};
+}
+}  // namespace
+
+int chipAt(const Ui& ui, int chipCount, int16_t x, int16_t y) {
+  for (int i = 0; i < chipCount; ++i) {
+    const Rect r = chipRect(ui, chipCount, i);
+    if (x >= r.x && x < r.x + r.width && y >= r.y - 4 && y < r.y + r.height + 4) return i;
+  }
+  return -1;
+}
 
 void drawList(Ui& ui, const ListView& view, const std::vector<ListRow>& rows, int selected, int& topRow) {
   ui.clear();
@@ -14,7 +34,8 @@ void drawList(Ui& ui, const ListView& view, const std::vector<ListRow>& rows, in
   const int16_t w = ui.width();
   const int n = static_cast<int>(rows.size());
   constexpr int16_t kTitleY = kStatusBarH + 22;
-  const int perPage = libraryRowsPerPage(ui);
+  const bool hasChips = view.chips != nullptr && view.chipCount > 0;
+  const int perPage = libraryRowsPerPage(ui, hasChips);
 
   // Header: optional back arrow, title, subtitle.
   int16_t x = kPad;
@@ -35,7 +56,21 @@ void drawList(Ui& ui, const ListView& view, const std::vector<ListRow>& rows, in
   }
   ui.hline(kPad, kLibraryHeaderH - 6, static_cast<int16_t>(w - 2 * kPad), 2);
 
-  const Rect body{kPad, kLibraryHeaderH, static_cast<int16_t>(w - 2 * kPad - kScrollBarW - 8),
+  if (hasChips) {
+    for (int i = 0; i < view.chipCount; ++i) {
+      const Rect r = chipRect(ui, view.chipCount, i);
+      const bool on = i == view.chipSelected;
+      if (on) {
+        ui.canvas().fill(r, Paint::solid(Color::Black), static_cast<uint8_t>(r.height / 2));
+      } else {
+        ui.canvas().stroke(r, Paint::solid(Color::Black), 1, static_cast<uint8_t>(r.height / 2));
+      }
+      ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - ui.lineHeight(FontSmall)) / 2), r.width,
+                   ui.lineHeight(FontSmall)},
+              view.chips[i], FontSmall, TextAlign::Center, on);
+    }
+  }
+  const Rect body{kPad, listTop(hasChips), static_cast<int16_t>(w - 2 * kPad - kScrollBarW - 8),
                   static_cast<int16_t>(perPage * kLibraryRowH)};
   if (n == 0) {
     if (view.empty != nullptr) {

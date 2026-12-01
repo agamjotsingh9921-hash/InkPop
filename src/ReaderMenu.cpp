@@ -33,6 +33,7 @@ Rect goRect(const Ui& ui) { return Rect{static_cast<int16_t>(ui.width() - kPad -
 Rect markRow(const Ui& ui, int i) {
   return Rect{kPad, static_cast<int16_t>(top(ui) + 140 + i * 50), contentW(ui), 46};
 }
+Rect finishedRect(const Ui& ui) { return wideButton(ui, static_cast<int16_t>(top(ui) + 350)); }
 Rect markDelete(const Ui& ui, int i) {
   const Rect r = markRow(ui, i);
   return Rect{static_cast<int16_t>(r.x + r.width - 46), r.y, 46, r.height};
@@ -109,6 +110,8 @@ void gotoTab(Ui& ui, const MenuState& st) {
 
 void marksTab(Ui& ui, const MenuState& st) {
   button(ui, wideButton(ui, static_cast<int16_t>(top(ui) + 80)), "+ Bookmark this page", true);
+  button(ui, finishedRect(ui), st.finished ? "Finished!  (tap to undo)" : "Mark book as finished",
+         st.finished, true);
   const size_t n = st.marks != nullptr ? st.marks->size() : 0;
   if (n == 0) {
     ui.text(Rect{kPad, static_cast<int16_t>(top(ui) + 160), contentW(ui), ui.lineHeight(FontSmall)},
@@ -226,6 +229,10 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
     case MenuTab::Marks: {
       if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 80)), x, y)) {
         tap.hit = MenuHit::AddMark;
+        return tap;
+      }
+      if (inside(finishedRect(ui), x, y)) {
+        tap.hit = MenuHit::Finished;
         return tap;
       }
       const int n = st.marks != nullptr ? static_cast<int>(st.marks->size()) : 0;

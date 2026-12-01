@@ -46,6 +46,7 @@ struct BookCard {
   String title;
   String author;
   int percent = 0;
+  bool finished = false;  // marked as finished (or reached the end)
 };
 void saveBookCard(const char* bookPath, const BookCard& card);
 bool loadBookCard(const char* bookPath, BookCard* card);

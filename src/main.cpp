@@ -22,6 +22,7 @@
 #include "Clock.h"
 #include "EpubReader.h"
 #include "HomeScreen.h"
+#include "PickScreen.h"
 #include "Library.h"
 #include "Light.h"
 #include "ReaderMenu.h"
@@ -65,7 +66,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -85,6 +86,15 @@ int dragValue = -1;
 int openFolder = -1;
 int folderSel = 0, folderTop = 0;
 int bookSel = 0, bookTop = 0;
+// Reading status of every book, from its saved card: -1 = not started,
+// else percent read; bookDone marks finished books. Filled after a scan.
+std::vector<int8_t> bookPercent;
+std::vector<uint8_t> bookDone;
+// Filter buttons in a folder: All / Reading / Finished / New.
+enum BookFilter : int { FilterAll, FilterReading, FilterFinished, FilterNew, FilterCount };
+const char* const kFilterNames[FilterCount] = {"All", "Reading", "Finished", "New"};
+int bookFilter = FilterAll;
+int pickIndex = -1;  // book shown on the random-pick screen
 String notice;  // message shown on the Notice screen
 String currentBook;   // path of the open book ("" when none)
 int lastBookIndex = -1;  // book shown as "Continue" at the top of the library
@@ -101,12 +111,44 @@ void saveReadingPosition() {
   if (currentBook.length() == 0) return;
   inkpop::savePosition(currentBook.c_str(), readingEpub ? epub.position() : reader.position());
   tracker.save();
-  // Title, author and progress for the home screen.
+  // Title, author and progress for the home screen (keeping "finished").
   inkpop::BookCard card;
+  inkpop::loadBookCard(currentBook.c_str(), &card);
   card.title = readingEpub ? epub.title() : (lastBookIndex >= 0 ? library.books()[lastBookIndex].title : String(""));
   card.author = readingEpub ? epub.author() : String("");
   card.percent = readingEpub ? epub.percent() : reader.percent();
   inkpop::saveBookCard(currentBook.c_str(), card);
+  if (lastBookIndex >= 0 && lastBookIndex < static_cast<int>(bookPercent.size())) {
+    bookPercent[lastBookIndex] = static_cast<int8_t>(card.percent);
+    bookDone[lastBookIndex] = card.finished ? 1 : 0;
+  }
+}
+
+// Reads every book's saved card to know which are new, being read or finished.
+void loadBookStatus() {
+  const auto& books = library.books();
+  bookPercent.assign(books.size(), -1);
+  bookDone.assign(books.size(), 0);
+  for (size_t i = 0; i < books.size(); ++i) {
+    inkpop::BookCard card;
+    if (inkpop::loadBookCard(books[i].path.c_str(), &card)) {
+      bookPercent[i] = static_cast<int8_t>(card.percent < 0 ? 0 : (card.percent > 100 ? 100 : card.percent));
+      bookDone[i] = card.finished ? 1 : 0;
+    }
+  }
+}
+
+bool isFinished(int i) { return i >= 0 && i < static_cast<int>(bookDone.size()) && bookDone[i] != 0; }
+bool isStarted(int i) { return i >= 0 && i < static_cast<int>(bookPercent.size()) && bookPercent[i] >= 0; }
+
+// Marks the open book finished (or not) and saves it.
+void setFinished(bool finished) {
+  if (currentBook.length() == 0) return;
+  inkpop::BookCard card;
+  if (!inkpop::loadBookCard(currentBook.c_str(), &card)) return;
+  card.finished = finished;
+  inkpop::saveBookCard(currentBook.c_str(), card);
+  if (lastBookIndex >= 0 && lastBookIndex < static_cast<int>(bookDone.size())) bookDone[lastBookIndex] = finished;
 }
 
 // Sleep screen: your own /sleep.bmp, else the cover of the book you're
@@ -153,14 +195,38 @@ bool inFolderList() { return openFolder < 0; }
 bool hasFolderList() { return library.folders().size() > 1; }
 
 int& listSel() { return inFolderList() ? folderSel : bookSel; }
+
+bool passesFilter(int book) {
+  switch (bookFilter) {
+    case FilterReading: return isStarted(book) && !isFinished(book);
+    case FilterFinished: return isFinished(book);
+    case FilterNew: return !isStarted(book) && !isFinished(book);
+    default: return true;
+  }
+}
+
+// Books of the open folder that pass the filter (indexes into library.books()).
+std::vector<int> shownBooks() {
+  std::vector<int> out;
+  if (inFolderList()) return out;
+  for (const int i : library.folders()[openFolder].books) {
+    if (passesFilter(i)) out.push_back(i);
+  }
+  return out;
+}
 int& listTop() { return inFolderList() ? folderTop : bookTop; }
 
 // The folder list starts with a "Continue" row for the last book read.
 int continueRows() { return inFolderList() && lastBookIndex >= 0 ? 1 : 0; }
+// Then a "Pick a random book" row.
+int pickRows() { return inFolderList() && !library.books().empty() ? 1 : 0; }
+int headRows() { return continueRows() + pickRows(); }
+// Filter buttons show inside a folder.
+bool listHasChips() { return !inFolderList(); }
 
 int listCount() {
-  if (inFolderList()) return continueRows() + static_cast<int>(library.folders().size());
-  return static_cast<int>(library.folders()[openFolder].books.size());
+  if (inFolderList()) return headRows() + static_cast<int>(library.folders().size());
+  return static_cast<int>(shownBooks().size());
 }
 
 void drawLibrary() {
@@ -181,19 +247,30 @@ void drawLibrary() {
       tags.push_back(String(static_cast<int>(f.books.size())) + (f.books.size() == 1 ? " book" : " books"));
     }
     if (continueRows() > 0) rows.push_back({library.books()[lastBookIndex].title.c_str(), "Continue"});
+    if (pickRows() > 0) rows.push_back({"Pick a random book", "Surprise me"});
     for (size_t i = 0; i < folders.size(); ++i) rows.push_back({folders[i].name.c_str(), tags[i].c_str()});
     snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
     view = {"Library", subtitle, false, "Tap to open", nullptr, nullptr};
   } else {
     const inkpop::Folder& f = library.folders()[openFolder];
-    for (const int i : f.books) {
-      const Book& b = library.books()[i];
-      rows.push_back({b.title.c_str(), b.format == BookFormat::Txt ? "TXT" : "EPUB"});
+    const std::vector<int> shown = shownBooks();
+    tags.reserve(shown.size());
+    for (const int i : shown) {
+      // Tag: "Done", "42%", or "New" (TXT books also say so).
+      String tag = isFinished(i) ? String("Done") : (isStarted(i) ? String(bookPercent[i]) + "%" : String("New"));
+      if (library.books()[i].format == BookFormat::Txt) tag += "  TXT";
+      tags.push_back(tag);
     }
+    for (size_t k = 0; k < shown.size(); ++k) rows.push_back({library.books()[shown[k]].title.c_str(), tags[k].c_str()});
     snprintf(subtitle, sizeof(subtitle), f.books.size() == 1 ? "%u book" : "%u books",
              static_cast<unsigned>(f.books.size()));
+    static const char* const kEmpty[FilterCount] = {"This folder is empty", "No books in progress here",
+                                                    "No finished books here yet", "You've started every book here"};
     view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? "Home: folders   Swipe: scroll" : "Swipe: scroll",
-            nullptr, nullptr};
+            kEmpty[bookFilter], nullptr};
+    view.chips = kFilterNames;
+    view.chipCount = FilterCount;
+    view.chipSelected = bookFilter;
   }
   inkpop::drawList(ui, view, rows, listSel(), listTop());
 }
@@ -335,6 +412,45 @@ void openBook(const Book& b) {
   ui.present(true);
 }
 
+// ------------------------------------------------------------ random pick
+
+// Chooses a random book, preferring ones you haven't finished and not the
+// one already shown (or the one you're reading).
+void choosePick() {
+  const int n = static_cast<int>(library.books().size());
+  if (n == 0) return;
+  std::vector<int> pool;
+  for (int i = 0; i < n; ++i) {
+    if (!isFinished(i) && i != pickIndex && i != lastBookIndex) pool.push_back(i);
+  }
+  if (pool.empty()) {
+    for (int i = 0; i < n; ++i) {
+      if (i != pickIndex) pool.push_back(i);
+    }
+  }
+  if (pool.empty()) pool.push_back(0);
+  pickIndex = pool[esp_random() % pool.size()];
+}
+
+void drawPick() {
+  const Book& b = library.books()[pickIndex];
+  inkpop::BookCard card;
+  const bool hasCard = inkpop::loadBookCard(b.path.c_str(), &card);
+  const inkpop::BuiltinCover* builtin = inkpop::builtinCoverFor(b.path.c_str());
+  String author = hasCard ? card.author : String(builtin != nullptr ? inkpop::builtinCoverAuthor(builtin) : "");
+  inkpop::PickView v{b.path.c_str(), b.title.c_str(), author.c_str(), b.folder.c_str(),
+                     isStarted(pickIndex) ? bookPercent[pickIndex] : -1};
+  inkpop::drawPickScreen(ui, v);
+}
+
+void showPick(bool another) {
+  if (another || pickIndex < 0 || pickIndex >= static_cast<int>(library.books().size())) choosePick();
+  if (pickIndex < 0) return;
+  screen = Screen::Pick;
+  drawPick();
+  ui.present(true);
+}
+
 // Opens the selected folder or book.
 void openSelected() {
   const int n = listCount();
@@ -344,12 +460,16 @@ void openSelected() {
       openBook(library.books()[lastBookIndex]);
       return;
     }
-    openFolder = folderSel - continueRows();
+    if (folderSel < headRows()) {  // "Pick a random book"
+      showPick(true);
+      return;
+    }
+    openFolder = folderSel - headRows();
     bookSel = 0;
     bookTop = 0;
     showLibrary();
   } else {
-    openBook(library.books()[library.folders()[openFolder].books[bookSel]]);
+    openBook(library.books()[shownBooks()[bookSel]]);
   }
 }
 
@@ -369,7 +489,7 @@ void moveSelection(int delta) {
 // Scrolls one screen up or down, moving the selection along.
 void scrollPage(int direction) {
   const int n = listCount();
-  const int perPage = inkpop::libraryRowsPerPage(ui);
+  const int perPage = inkpop::libraryRowsPerPage(ui, listHasChips());
   if (n <= perPage) return;
   int top = listTop() + direction * perPage;
   if (top > n - perPage) top = n - perPage;
@@ -388,6 +508,8 @@ void drawScreenUnderShade() {
     renderBook();
   } else if (screen == Screen::Home) {
     drawHome();
+  } else if (screen == Screen::Pick) {
+    drawPick();
   } else {
     drawLibrary();
   }
@@ -449,6 +571,7 @@ void openMenu() {
   menu.chapterCount = epub.tocCount();
   marks = inkpop::loadBookmarks(currentBook.c_str());
   menu.marks = &marks;
+  menu.finished = isFinished(lastBookIndex);
   showMenu();
 }
 
@@ -537,14 +660,48 @@ void closeShade() {
 
 // ----------------------------------------------------------------- reader
 
+// Shown once when you turn past the last page; the next page turn back
+// shows the last page again.
+bool endShown = false;
+void showFinished() {
+  endShown = true;
+  ui.clear();
+  const int16_t w = ui.width();
+  const int16_t y = static_cast<int16_t>(ui.height() / 2 - 90);
+  ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(inkpop::FontTitle)}, "The End",
+          inkpop::FontTitle, TextAlign::Center);
+  String title = lastBookIndex >= 0 ? library.books()[lastBookIndex].title : String("");
+  ui.text(Rect{kPad, static_cast<int16_t>(y + 60), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(inkpop::FontUi)},
+          title.c_str(), inkpop::FontUi, TextAlign::Center);
+  ui.text(Rect{kPad, static_cast<int16_t>(y + 100), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(inkpop::FontSmall)},
+          "Marked as finished. Nice reading!", inkpop::FontSmall, TextAlign::Center);
+  ui.text(Rect{kPad, static_cast<int16_t>(y + 170), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(inkpop::FontSmall)},
+          "Turn back to keep reading   Home: library", inkpop::FontSmall, TextAlign::Center);
+  ui.present(true);
+}
+
 void turnPage(bool forward) {
+  if (endShown) {
+    endShown = false;
+    renderBook();
+    ui.present(true);
+    return;
+  }
   bool moved;
   if (readingEpub) {
     moved = forward ? epub.nextPage() : epub.prevPage();
   } else {
     moved = forward ? reader.nextPage() : reader.prevPage();
   }
-  if (!moved) return;
+  if (!moved) {
+    // Turning past the last page finishes the book.
+    if (forward && !isFinished(lastBookIndex)) {
+      saveReadingPosition();
+      setFinished(true);
+      showFinished();
+    }
+    return;
+  }
   tracker.pageTurned();
   if (++pageTurns % kSaveEveryPages == 0) saveReadingPosition();
   renderBook();
@@ -599,6 +756,7 @@ void setup() {
   settings.load();
   epub.setSettings(settings);
   library.scan();
+  loadBookStatus();
   openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
   lastActivity = millis();
 
@@ -687,6 +845,11 @@ void loop() {
           if (hit.index >= 0 && hit.index < static_cast<int>(marks.size()) && closeMenu(false)) {
             showPageAfterJump(epub.jumpTo(marks[hit.index].pos));
           }
+          break;
+        case MenuHit::Finished:
+          setFinished(!menu.finished);
+          menu.finished = isFinished(lastBookIndex);
+          showMenu();
           break;
         case MenuHit::DeleteMark:
           if (hit.index >= 0 && hit.index < static_cast<int>(marks.size())) {
@@ -806,8 +969,13 @@ void loop() {
         scrollPage(-1);  // swipe down: back up the list
       } else if (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW) {
         backToFolders();  // tap "< Folder name"
-      } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
-        const int idx = listTop() + (tap.y - kLibraryHeaderH) / kLibraryRowH;
+      } else if (tapped && listHasChips() && inkpop::chipAt(ui, FilterCount, tap.x, tap.y) >= 0) {
+        bookFilter = inkpop::chipAt(ui, FilterCount, tap.x, tap.y);
+        bookSel = 0;
+        bookTop = 0;
+        showLibrary();
+      } else if (tapped && tap.y >= inkpop::listTop(listHasChips()) && tap.y < ui.height() - kLibraryFooterH) {
+        const int idx = listTop() + (tap.y - inkpop::listTop(listHasChips())) / kLibraryRowH;
         if (idx < listCount()) {
           listSel() = idx;
           openSelected();
@@ -871,6 +1039,18 @@ void loop() {
     case Screen::Notice:
       if (left || right || power || home || tapped) showLibrary();
       break;
+
+    case Screen::Pick: {
+      inkpop::PickHit hit = inkpop::PickHit::None;
+      if (power || right) hit = inkpop::PickHit::Read;
+      else if (left) hit = inkpop::PickHit::Another;
+      else if (home) hit = inkpop::PickHit::Back;
+      else if (tapped) hit = inkpop::pickHit(ui, tap.x, tap.y);
+      if (hit == inkpop::PickHit::Read) openBook(library.books()[pickIndex]);
+      else if (hit == inkpop::PickHit::Another) showPick(true);
+      else if (hit == inkpop::PickHit::Back) showLibrary();
+      break;
+    }
   }
 
   delay(10);

@@ -3,7 +3,7 @@
 //   Text    - text size, line spacing, Serif/Sans, Justify/Left
 //   Layout  - margins, paragraph spacing, reset
 //   Go to   - "Go to %" slider and the chapter list
-//   Marks   - add a bookmark, jump to a saved one
+//   Marks   - add a bookmark, jump to a saved one, mark the book finished
 
 #include <vector>
 
@@ -22,6 +22,7 @@ struct MenuState {
   const char* chapter = "";  // current chapter's name
   size_t chapterCount = 0;
   const std::vector<Bookmark>* marks = nullptr;
+  bool finished = false;     // the book is marked as finished
 };
 
 constexpr int16_t kMenuH = 470;
@@ -51,6 +52,7 @@ enum class MenuHit : uint8_t {
   AddMark,
   Mark,  // index = bookmark
   DeleteMark,  // index = bookmark
+  Finished,    // toggle "finished"
 };
 
 struct MenuTap {
