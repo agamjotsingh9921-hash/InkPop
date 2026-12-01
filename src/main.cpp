@@ -3,10 +3,11 @@
 // Screens: splash -> library (books on the SD card) -> reader.
 // X4 Pro controls:
 //   Library: Left/Right move, tap a book or press Power to open.
-//            Tap "Light" for the front light panel.
 //   Reader:  Right / tap right side = next page, Left / tap left side = previous,
-//            tap the top of the page = front light, Home key or Power = back to library.
-//   Light:   tap the buttons, Left/Right = brightness, Power/Home = done.
+//            Home key or Power = back to library.
+//   Swipe down from the top edge (library or reader) for the front light shade:
+//            tap the bars to set brightness/warmth, Left/Right = brightness,
+//            swipe up, tap below it, Power or Home = close.
 //   Anywhere: hold Power for 1 second to sleep.
 
 #include <Arduino.h>
@@ -53,9 +54,9 @@ inkpop::EpubReader epub;
 bool readingEpub = false;  // which reader the Reader screen shows
 inkpop::Light light;
 
-enum class Screen : uint8_t { Library, Reader, Notice, Light };
+enum class Screen : uint8_t { Library, Reader, Notice };
 Screen screen = Screen::Library;
-Screen lightReturn = Screen::Library;  // where the light panel goes back to
+bool shadeOpen = false;  // the light shade is drawn over the current screen
 int selected = 0;
 int topRow = 0;
 String notice;  // message shown on the Notice screen
@@ -138,21 +139,26 @@ void moveSelection(int delta) {
 
 // ------------------------------------------------------------------ light
 
-void showLightPanel() {
-  if (screen != Screen::Light) lightReturn = screen;
-  screen = Screen::Light;
-  inkpop::drawLightPanel(ui, light);
+// Draws the current screen into the framebuffer without refreshing the panel.
+void drawScreenUnderShade() {
+  if (screen == Screen::Reader) {
+    renderBook();
+  } else {
+    inkpop::drawLibrary(ui, library, selected, topRow);
+  }
+}
+
+void showShade() {
+  shadeOpen = true;
+  drawScreenUnderShade();
+  inkpop::drawLightShade(ui, light);
   ui.present();
 }
 
-void closeLightPanel() {
-  if (lightReturn == Screen::Reader && (reader.isOpen() || epub.isOpen())) {
-    screen = Screen::Reader;
-    renderBook();
-    ui.present();
-  } else {
-    showLibrary();
-  }
+void closeShade() {
+  shadeOpen = false;
+  drawScreenUnderShade();
+  ui.present();
 }
 
 // ----------------------------------------------------------------- reader
@@ -218,6 +224,39 @@ void loop() {
   float nx = 0, ny = 0;
   const bool tapped = input.wasTouchTap(nx, ny);
   const freeink::ui::Point tap = tapped ? ui.touchToCanvas(nx, ny) : freeink::ui::Point{};
+  float sx = 0, sy = 0, ex = 0, ey = 0;
+  const bool swiped = input.wasSwipe(sx, sy, ex, ey);
+  const freeink::ui::Point swipeStart = swiped ? ui.touchToCanvas(sx, sy) : freeink::ui::Point{};
+  const freeink::ui::Point swipeEnd = swiped ? ui.touchToCanvas(ex, ey) : freeink::ui::Point{};
+
+  // The light shade sits on top of the library or reader and takes input first.
+  if (shadeOpen) {
+    if (power || home || (swiped && swipeEnd.y < swipeStart.y - 40)) {
+      closeShade();
+    } else if (left) {
+      light.changeBrightness(-10);
+      showShade();
+    } else if (right) {
+      light.changeBrightness(+10);
+      showShade();
+    } else if (tapped) {
+      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, tap.x, tap.y);
+      switch (hit.hit) {
+        case inkpop::ShadeHit::None: break;
+        case inkpop::ShadeHit::Outside: closeShade(); break;
+        case inkpop::ShadeHit::Toggle: light.toggle(); showShade(); break;
+        case inkpop::ShadeHit::Brightness: light.setBrightness(hit.value); showShade(); break;
+        case inkpop::ShadeHit::Warmth: light.setWarmth(hit.value); showShade(); break;
+      }
+    }
+    delay(10);
+    return;
+  }
+  if (swiped && screen != Screen::Notice && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+    showShade();
+    delay(10);
+    return;
+  }
 
   switch (screen) {
     case Screen::Library:
@@ -227,9 +266,6 @@ void loop() {
         moveSelection(+1);
       } else if (power || input.wasPressed(InputManager::BTN_CONFIRM)) {
         openSelected();
-      } else if (tapped && tap.y < kLibraryHeaderH) {
-        const Rect b = inkpop::libraryLightButton(ui);
-        if (tap.x >= b.x - 20 && tap.y <= b.y + b.height + 10) showLightPanel();
       } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
         const int idx = topRow + (tap.y - kLibraryHeaderH) / kLibraryRowH;
         if (idx < static_cast<int>(library.books().size())) {
@@ -242,33 +278,12 @@ void loop() {
     case Screen::Reader:
       if (home || power) {
         closeBook();
-      } else if (tapped && tap.y < ui.height() / 6) {
-        showLightPanel();
       } else if (right || (tapped && tap.x >= ui.width() / 2)) {
         turnPage(true);
       } else if (left || (tapped && tap.x < ui.width() / 2)) {
         turnPage(false);
       }
       break;
-
-    case Screen::Light: {
-      using inkpop::LightAction;
-      LightAction a = LightAction::None;
-      if (power || home) a = LightAction::Close;
-      else if (left) a = LightAction::Dimmer;
-      else if (right) a = LightAction::Brighter;
-      else if (tapped) a = inkpop::lightPanelHit(ui, tap.x, tap.y);
-      switch (a) {
-        case LightAction::None: break;
-        case LightAction::Close: closeLightPanel(); break;
-        case LightAction::Toggle: light.toggle(); showLightPanel(); break;
-        case LightAction::Dimmer: light.changeBrightness(-10); showLightPanel(); break;
-        case LightAction::Brighter: light.changeBrightness(+10); showLightPanel(); break;
-        case LightAction::Cooler: light.changeWarmth(-10); showLightPanel(); break;
-        case LightAction::Warmer: light.changeWarmth(+10); showLightPanel(); break;
-      }
-      break;
-    }
 
     case Screen::Notice:
       if (left || right || power || home || tapped) showLibrary();

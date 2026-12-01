@@ -1,5 +1,6 @@
 #pragma once
-// Front light: on/off, brightness and warm/cool mix, saved across sleep.
+// Front light: on/off, brightness and warm/cool mix, saved across sleep, plus
+// the pull-down "light shade" drawn over the top of whatever screen is showing.
 
 #include <FrontlightManager.h>
 
@@ -17,8 +18,9 @@ class Light {
   uint8_t warmth() const { return warmth_; }          // 0 = cool .. 100 = warm
 
   void toggle();
-  void changeBrightness(int delta);
-  void changeWarmth(int delta);
+  void setBrightness(int percent);  // also switches the light on
+  void changeBrightness(int delta) { setBrightness(brightness_ + delta); }
+  void setWarmth(int percent);
   void prepareForSleep() { fl_.prepareForDeepSleep(); }
 
  private:
@@ -31,9 +33,19 @@ class Light {
   uint8_t warmth_ = 50;
 };
 
-// The light panel screen: big touch targets for on/off, brightness and warmth.
-enum class LightAction : uint8_t { None, Toggle, Dimmer, Brighter, Cooler, Warmer, Close };
-void drawLightPanel(Ui& ui, const Light& light);
-LightAction lightPanelHit(const Ui& ui, int16_t x, int16_t y);
+// The light shade covers the top of the screen; everything below stays visible.
+constexpr int16_t kLightShadeH = 290;
+
+// A swipe that starts near the top edge and moves down opens the shade.
+bool isPullDown(int16_t startY, int16_t endY, int16_t screenH);
+
+void drawLightShade(Ui& ui, const Light& light);
+
+enum class ShadeHit : uint8_t { None, Toggle, Brightness, Warmth, Outside };
+struct ShadeTap {
+  ShadeHit hit = ShadeHit::None;
+  int value = 0;  // percent for Brightness / Warmth
+};
+ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y);
 
 }  // namespace inkpop

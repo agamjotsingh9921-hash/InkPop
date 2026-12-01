@@ -5,10 +5,6 @@ namespace {
 constexpr int16_t kPad = 22;
 }  // namespace
 
-Rect libraryLightButton(const Ui& ui) {
-  return Rect{static_cast<int16_t>(ui.width() - kPad - 96), 18, 96, 42};
-}
-
 void drawLibrary(Ui& ui, const Library& library, int selected, int& topRow) {
   ui.clear();
   const auto& books = library.books();
@@ -21,11 +17,7 @@ void drawLibrary(Ui& ui, const Library& library, int selected, int& topRow) {
   const int16_t titleW = ui.textWidth(FontTitle, "Library");
   ui.text(Rect{static_cast<int16_t>(kPad + titleW + 14), 36, 140, ui.lineHeight(FontSmall)}, count, FontSmall);
 
-  const Rect light = libraryLightButton(ui);
-  ui.canvas().stroke(light, Paint::solid(Color::Black), 2, 21);
-  ui.text(Rect{light.x, static_cast<int16_t>(light.y + (light.height - ui.lineHeight(FontUi)) / 2), light.width,
-               ui.lineHeight(FontUi)},
-          "Light", FontUi, TextAlign::Center);
+
   ui.hline(kPad, kLibraryHeaderH - 6, static_cast<int16_t>(w - 2 * kPad), 2);
 
   const Rect body{kPad, kLibraryHeaderH, static_cast<int16_t>(w - 2 * kPad),

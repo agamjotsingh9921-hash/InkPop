@@ -8,54 +8,45 @@ namespace {
 
 constexpr const char* kPrefsNamespace = "inkpop";
 constexpr int16_t kPad = 22;
-constexpr int16_t kRowY0 = 70;    // row 0 is the on/off button; steppers are rows 1 and 2
-constexpr int16_t kRowGap = 150;  // distance between control rows
-constexpr int16_t kBtnH = 72;
-constexpr int16_t kBtnW = 110;
+constexpr int16_t kBarH = 40;
+constexpr int16_t kBrightnessBarY = 112;
+constexpr int16_t kWarmthBarY = 207;
+constexpr int16_t kTouchSlop = 14;  // extra touch area around each bar
 
 uint8_t clampPercent(int v, int lo) { return static_cast<uint8_t>(v < lo ? lo : (v > 100 ? 100 : v)); }
 
-Rect rowRect(const Ui& ui, int row) {
-  return Rect{kPad, static_cast<int16_t>(kRowY0 + row * kRowGap), static_cast<int16_t>(ui.width() - 2 * kPad), kBtnH};
-}
-Rect minusRect(const Ui& ui, int row) {
-  const Rect r = rowRect(ui, row);
-  return Rect{r.x, static_cast<int16_t>(r.y + 30), kBtnW, kBtnH};
-}
-Rect plusRect(const Ui& ui, int row) {
-  const Rect r = rowRect(ui, row);
-  return Rect{static_cast<int16_t>(r.x + r.width - kBtnW), static_cast<int16_t>(r.y + 30), kBtnW, kBtnH};
-}
-Rect closeRect(const Ui& ui) {
-  return Rect{kPad, static_cast<int16_t>(ui.height() - 110), static_cast<int16_t>(ui.width() - 2 * kPad), kBtnH};
-}
-bool inside(const Rect& r, int16_t x, int16_t y) {
-  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+Rect toggleRect(const Ui& ui) { return Rect{static_cast<int16_t>(ui.width() - kPad - 110), 14, 110, 44}; }
+Rect barRect(const Ui& ui, int16_t y) { return Rect{kPad, y, static_cast<int16_t>(ui.width() - 2 * kPad), kBarH}; }
+
+bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 0) {
+  return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
 }
 
-void button(Ui& ui, const Rect& r, const char* label, bool filled) {
-  if (filled) {
-    ui.fill(r, Color::Black);
-  } else {
-    ui.canvas().stroke(r, Paint::solid(Color::Black), 2, 10);
+// Percent for a tap at `x` along a bar, rounded to steps of 5.
+int percentAt(const Rect& bar, int16_t x) {
+  const int raw = ((x - bar.x) * 100 + bar.width / 2) / bar.width;
+  return ((raw + 2) / 5) * 5;
+}
+
+void bar(Ui& ui, const Rect& r, int percent) {
+  const int16_t filled = static_cast<int16_t>((r.width * percent) / 100);
+  ui.canvas().fill(r, Paint::solid(Color::White), kBarH / 2);
+  if (filled > 0) {
+    ui.canvas().fill(Rect{r.x, r.y, filled < kBarH ? kBarH : filled, r.height}, Paint::solid(Color::Black), kBarH / 2);
   }
-  const int16_t lh = ui.lineHeight(FontUi);
-  ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - lh) / 2), r.width, lh}, label, FontUi, TextAlign::Center,
-          filled);
+  ui.canvas().stroke(r, Paint::solid(Color::Black), 2, kBarH / 2);
 }
 
-// One "label  [-]  value  [+]" control.
-void stepper(Ui& ui, int row, const char* label, const char* value, const char* minus, const char* plus) {
-  const Rect r = rowRect(ui, row);
-  ui.text(Rect{r.x, r.y, r.width, ui.lineHeight(FontUi)}, label, FontUi);
-  button(ui, minusRect(ui, row), minus, false);
-  button(ui, plusRect(ui, row), plus, false);
-  const int16_t lh = ui.lineHeight(FontTitle);
-  ui.text(Rect{r.x, static_cast<int16_t>(r.y + 30 + (kBtnH - lh) / 2), r.width, lh}, value, FontTitle,
-          TextAlign::Center);
+void row(Ui& ui, int16_t y, const char* label, const char* value) {
+  const int16_t lh = ui.lineHeight(FontUi);
+  const int16_t w = static_cast<int16_t>(ui.width() - 2 * kPad);
+  ui.text(Rect{kPad, y, w, lh}, label, FontUi);
+  ui.text(Rect{kPad, y, w, lh}, value, FontUi, TextAlign::Right);
 }
 
 }  // namespace
+
+// ------------------------------------------------------------------ light
 
 void Light::begin() {
   fl_.begin();
@@ -94,55 +85,74 @@ void Light::toggle() {
   save();
 }
 
-void Light::changeBrightness(int delta) {
-  brightness_ = clampPercent(brightness_ + delta, 1);
-  on_ = true;  // adjusting the brightness implies wanting light
+void Light::setBrightness(int percent) {
+  brightness_ = clampPercent(percent, 1);
+  on_ = true;  // choosing a brightness implies wanting light
   apply();
   save();
 }
 
-void Light::changeWarmth(int delta) {
-  warmth_ = clampPercent(warmth_ + delta, 0);
+void Light::setWarmth(int percent) {
+  warmth_ = clampPercent(percent, 0);
   apply();
   save();
 }
 
-void drawLightPanel(Ui& ui, const Light& light) {
-  ui.clear();
+// ------------------------------------------------------------------ shade
+
+bool isPullDown(int16_t startY, int16_t endY, int16_t screenH) {
+  return startY < screenH / 8 && endY - startY > screenH / 8;
+}
+
+void drawLightShade(Ui& ui, const Light& light) {
   const int16_t w = ui.width();
-  ui.text(Rect{kPad, 24, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontTitle)}, "Front light", FontTitle);
-  ui.hline(kPad, 70, static_cast<int16_t>(w - 2 * kPad), 2);
+  ui.fill(Rect{0, 0, w, kLightShadeH}, Color::White);
+  ui.fill(Rect{0, static_cast<int16_t>(kLightShadeH - 3), w, 3}, Color::Black);  // edge of the shade
 
+  const int16_t lh = ui.lineHeight(FontUi);
+  ui.text(Rect{kPad, 24, 240, lh}, "Front light", FontUi);
   if (!light.available()) {
-    ui.text(Rect{kPad, 200, static_cast<int16_t>(w - 2 * kPad), 30}, "This reader has no front light", FontUi,
+    ui.text(Rect{kPad, 120, static_cast<int16_t>(w - 2 * kPad), lh}, "This reader has no front light", FontUi,
             TextAlign::Center);
   } else {
-    // Row 0: on/off as one wide button.
-    const Rect toggle{kPad, 90, static_cast<int16_t>(w - 2 * kPad), kBtnH};
-    button(ui, toggle, light.on() ? "Light is ON  \xC2\xB7  tap to turn off" : "Light is OFF  \xC2\xB7  tap to turn on",
-           light.on());
+    const Rect t = toggleRect(ui);
+    if (light.on()) {
+      ui.canvas().fill(t, Paint::solid(Color::Black), t.height / 2);
+    } else {
+      ui.canvas().stroke(t, Paint::solid(Color::Black), 2, t.height / 2);
+    }
+    ui.text(Rect{t.x, static_cast<int16_t>(t.y + (t.height - lh) / 2), t.width, lh}, light.on() ? "On" : "Off",
+            FontUi, TextAlign::Center, light.on());
 
-    char value[16];
+    char value[24];
     snprintf(value, sizeof(value), "%u%%", light.brightness());
-    stepper(ui, 1, "Brightness", value, "Dimmer", "Brighter");
-    snprintf(value, sizeof(value), "%u%%", light.warmth());
-    stepper(ui, 2, "Warmth", value, "Cooler", "Warmer");
+    row(ui, 78, "Brightness", value);
+    bar(ui, barRect(ui, kBrightnessBarY), light.brightness());
+
+    snprintf(value, sizeof(value), "%u%% warm", light.warmth());
+    row(ui, 173, "Warmth", value);
+    bar(ui, barRect(ui, kWarmthBarY), light.warmth());
   }
 
-  button(ui, closeRect(ui), "Done", true);
-  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() - 32), static_cast<int16_t>(w - 2 * kPad),
-               ui.lineHeight(FontSmall)},
-          "Left / Right: brightness     Power: done", FontSmall, TextAlign::Center);
+  // Grab handle, a hint that the shade can be pushed back up.
+  ui.canvas().fill(Rect{static_cast<int16_t>(w / 2 - 30), static_cast<int16_t>(kLightShadeH - 22), 60, 6},
+                   Paint::solid(Color::Black), 3);
 }
 
-LightAction lightPanelHit(const Ui& ui, int16_t x, int16_t y) {
-  if (inside(closeRect(ui), x, y)) return LightAction::Close;
-  if (inside(Rect{kPad, 90, static_cast<int16_t>(ui.width() - 2 * kPad), kBtnH}, x, y)) return LightAction::Toggle;
-  if (inside(minusRect(ui, 1), x, y)) return LightAction::Dimmer;
-  if (inside(plusRect(ui, 1), x, y)) return LightAction::Brighter;
-  if (inside(minusRect(ui, 2), x, y)) return LightAction::Cooler;
-  if (inside(plusRect(ui, 2), x, y)) return LightAction::Warmer;
-  return LightAction::None;
+ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y) {
+  ShadeTap tap;
+  if (y >= kLightShadeH) {
+    tap.hit = ShadeHit::Outside;
+  } else if (inside(toggleRect(ui), x, y, 8)) {
+    tap.hit = ShadeHit::Toggle;
+  } else if (inside(barRect(ui, kBrightnessBarY), x, y, kTouchSlop)) {
+    tap.hit = ShadeHit::Brightness;
+    tap.value = percentAt(barRect(ui, kBrightnessBarY), x);
+  } else if (inside(barRect(ui, kWarmthBarY), x, y, kTouchSlop)) {
+    tap.hit = ShadeHit::Warmth;
+    tap.value = percentAt(barRect(ui, kWarmthBarY), x);
+  }
+  return tap;
 }
 
 }  // namespace inkpop
