@@ -1,5 +1,7 @@
 #include "HomeScreen.h"
 
+#include "Origami.h"
+
 namespace inkpop {
 namespace {
 
@@ -53,16 +55,30 @@ void stat(Ui& ui, const Rect& col, int row, const char* value, const char* label
           label, FontSmall, TextAlign::Right);
 }
 
-void streakLine(Ui& ui, int16_t y, uint16_t streak) {
-  char text[40];
+// The Origami Fold streak: the paper figure with the streak and the next fold.
+constexpr int16_t kOrigamiH = 84;
+void streakBox(Ui& ui, int16_t y, uint16_t streak) {
+  const int stage = origamiStageFor(streak);
+  drawOrigami(ui, stage, kPad, y, kOrigamiH);
+  const int16_t tx = static_cast<int16_t>(kPad + kOrigamiH + 12);
+  const int16_t tw = static_cast<int16_t>(ui.width() - tx - kPad);
+  char text[64];
   if (streak == 0) {
-    snprintf(text, sizeof(text), "No streak yet - read today to start one");
+    snprintf(text, sizeof(text), "No streak yet");
   } else {
-    snprintf(text, sizeof(text), streak == 1 ? "%u-day streak" : "%u-day streak, keep it going",
-             static_cast<unsigned>(streak));
+    snprintf(text, sizeof(text), streak == 1 ? "1-day streak" : "%u-day streak", static_cast<unsigned>(streak));
   }
-  ui.text(Rect{kPad, y, static_cast<int16_t>(ui.width() - 2 * kPad), ui.lineHeight(FontSmall)}, text, FontSmall,
-          TextAlign::Center);
+  ui.text(Rect{tx, static_cast<int16_t>(y + 10), tw, ui.lineHeight(FontUi)}, text, FontUi);
+  if (streak == 0) {
+    snprintf(text, sizeof(text), "Read today to make the first fold");
+  } else if (origamiNextDays(stage) > 0) {
+    const unsigned left = origamiNextDays(stage) - streak;
+    snprintf(text, sizeof(text), "%s  \xC2\xB7  %s in %u day%s", origamiName(stage), origamiNextName(stage), left,
+             left == 1 ? "" : "s");
+  } else {
+    snprintf(text, sizeof(text), "%s  \xC2\xB7  fully folded!", origamiName(stage));
+  }
+  ui.text(Rect{tx, static_cast<int16_t>(y + 14 + ui.lineHeight(FontUi)), tw, ui.lineHeight(FontSmall)}, text, FontSmall);
 }
 
 // A horizontal bar chart row: label, bar, value.
@@ -130,9 +146,8 @@ void drawHome(Ui& ui, const HomeView& view) {
     ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.card.author.c_str(),
             FontSmall);
   }
-  const int16_t ringY = static_cast<int16_t>(continueRect(ui).y - 24);
   ui.progressRing(static_cast<int16_t>(w - kPad - 12), static_cast<int16_t>(y + 10), 12, 4, view.card.percent);
-  streakLine(ui, static_cast<int16_t>(ringY - 8), view.streak);
+  streakBox(ui, static_cast<int16_t>(continueRect(ui).y - kOrigamiH - 10), view.streak);
 
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);

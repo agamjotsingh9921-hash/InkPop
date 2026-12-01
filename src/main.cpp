@@ -22,6 +22,7 @@
 #include "Clock.h"
 #include "EpubReader.h"
 #include "HomeScreen.h"
+#include "Origami.h"
 #include "PickScreen.h"
 #include "SettingsScreen.h"
 #include "Library.h"
@@ -66,7 +67,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -370,7 +371,24 @@ void showStats() {
   ui.present();
 }
 
+// Plays the fold animation once when the streak reaches a new origami shape.
+// Returns true if it played (the Fold screen then waits for a button).
+bool celebrateFold() {
+  const uint16_t streak = homeView().streak;
+  const int stage = inkpop::origamiStageFor(streak);
+  Preferences prefs;
+  if (!prefs.begin("inkpop", false)) return false;
+  const int shown = prefs.getUChar("oriStage", 0);
+  if (stage != shown) prefs.putUChar("oriStage", static_cast<uint8_t>(stage));
+  prefs.end();
+  if (stage <= shown) return false;  // same shape, or the streak was broken
+  inkpop::playFoldAnimation(ui, shown, stage, streak);
+  screen = Screen::Fold;
+  return true;
+}
+
 void showHome(bool full = false) {
+  if (celebrateFold()) return;
   screen = Screen::Home;
   drawHome();
   ui.present(full);
@@ -987,7 +1005,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1117,6 +1135,10 @@ void loop() {
       }
       break;
     }
+
+    case Screen::Fold:
+      if (left || right || power || home || tapped) showHome(true);
+      break;
 
     case Screen::Pick: {
       inkpop::PickHit hit = inkpop::PickHit::None;
