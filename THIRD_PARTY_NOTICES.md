@@ -27,6 +27,14 @@ stb_truetype (MIT / public domain).
 - Source: https://github.com/greiman/SdFat (pulled in by PlatformIO for SD card access)
 - License: MIT, Copyright (c) 2011-2024 Bill Greiman.
 
+## Hyphenation patterns
+
+- American English patterns (`src/generated/HyphenEnUs.h`, compiled from
+  hyph-en-us.pat.txt in the hyph-utf8 package), Copyright (C) 1990, 2004, 2005
+  Gerard D.C. Kuiken. "Copying and distribution of this file, with or without
+  modification, are permitted in any medium without royalty provided the
+  copyright notice and this notice are preserved."
+
 ## Fonts
 
 The firmware embeds bitmap versions of these fonts (generated into `src/fonts/`):

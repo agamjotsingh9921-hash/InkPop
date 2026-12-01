@@ -6,6 +6,8 @@
 #include <render/ImageRenderer.h>
 #include <render/PageRenderer.h>
 
+#include "generated/HyphenEnUs.h"
+
 namespace inkpop {
 namespace {
 
@@ -66,6 +68,7 @@ bool EpubReader::begin() {
   params_.pageHeight = 800;
   params_.marginTop = kMarginTop;
   params_.marginBottom = kFooterH + 8;
+  if (!hyphenator_.init(k_HyphenEnUs, k_HyphenEnUs_size)) Serial.println("[inkpop] hyphenation patterns unusable");
   ready_ = true;
   setSettings(settings_);
   return true;
@@ -102,6 +105,10 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   }
   if (book_.metadata().title[0] != '\0') title_ = book_.metadata().title;
   params_.language = book_.metadata().language[0] != '\0' ? book_.metadata().language : "en";
+  // Break long words at the line end (English patterns), so justified lines
+  // don't stretch with big gaps. Other languages keep whole words.
+  const bool english = strncasecmp(params_.language, "en", 2) == 0;
+  params_.hyphenator = english && hyphenator_.ready() ? &hyphenator_ : nullptr;
   // The font choice is part of the layout; the other settings are in params_.
   generation_ = layoutGenerationHash(params_, kFontFingerprint ^ (settings_.sans ? 0x5A45u : 0u));
 

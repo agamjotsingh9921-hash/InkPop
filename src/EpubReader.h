@@ -10,6 +10,7 @@
 #include <WString.h>
 #include <cache/PageCache.h>
 #include <render/TtfFont.h>
+#include <text/Hyphenator.h>
 
 #include "BookIo.h"
 #include "Covers.h"
@@ -101,6 +102,7 @@ class EpubReader {
   freeink::book::FontChain& activeFonts() { return fonts_[settings_.sans ? 1 : 0]; }
   int16_t marginX() const { return settings_.marginPx(); }
   freeink::book::LayoutParams params_;
+  freeink::book::Hyphenator hyphenator_;  // English word breaking for justified text
   uint32_t generation_ = 0;
 
   freeink::book::PageCacheReader chapter_;
