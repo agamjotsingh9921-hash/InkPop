@@ -22,6 +22,7 @@
 #include "Clock.h"
 #include "EpubReader.h"
 #include "HomeScreen.h"
+#include "Achievements.h"
 #include "Origami.h"
 #include "PickScreen.h"
 #include "SettingsScreen.h"
@@ -67,7 +68,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -99,6 +100,8 @@ int pickIndex = -1;  // book shown on the random-pick screen
 inkpop::DeviceSettings device;  // the Settings page
 int settingsRow = 0;            // row moved with the buttons
 Screen settingsFrom = Screen::Home;  // where Settings goes back to
+int achievementsPage = 0;
+inkpop::AchievementInputs achievementInputs();
 String notice;  // message shown on the Notice screen
 String currentBook;   // path of the open book ("" when none)
 int lastBookIndex = -1;  // book shown as "Continue" at the top of the library
@@ -367,8 +370,67 @@ void showStats() {
   screen = Screen::Stats;
   inkpop::GlobalStats g;
   inkpop::loadGlobalStats(&g);
-  inkpop::drawStatsPage(ui, g, homeView());
+  const inkpop::AchievementInputs in = achievementInputs();
+  inkpop::drawStatsPage(ui, g, homeView(), inkpop::unlockedCount(inkpop::unlockedMask(in)), inkpop::kAchievementCount);
   ui.present();
+}
+
+// ----------------------------------------------------------- achievements
+
+bool prefFlag(const char* key) {
+  Preferences prefs;
+  if (!prefs.begin("inkpop", true)) return false;
+  const bool v = prefs.getBool(key, false);
+  prefs.end();
+  return v;
+}
+
+void setPrefFlag(const char* key) {
+  Preferences prefs;
+  if (!prefs.begin("inkpop", false)) return;
+  prefs.putBool(key, true);
+  prefs.end();
+}
+
+inkpop::AchievementInputs achievementInputs() {
+  inkpop::AchievementInputs in;
+  inkpop::loadGlobalStats(&in.stats);
+  for (size_t i = 0; i < bookPercent.size(); ++i) {
+    if (isFinished(static_cast<int>(i))) ++in.finishedBooks;
+    if (isStarted(static_cast<int>(i))) ++in.startedBooks;
+  }
+  Preferences prefs;
+  if (prefs.begin("inkpop", true)) {
+    in.highlights = static_cast<int>(prefs.getUInt("hlCount", 0));
+    prefs.end();
+  }
+  in.usedRandomPick = prefFlag("usedPick");
+  in.usedBeam = prefFlag("usedBeam");
+  return in;
+}
+
+void showAchievements() {
+  screen = Screen::Achievements;
+  inkpop::drawAchievementsPage(ui, achievementInputs(), achievementsPage);
+  ui.present(true);
+}
+
+// Shows newly unlocked achievements once. Returns true if it showed some
+// (the Fold screen then waits for a button).
+bool celebrateAchievements() {
+  const inkpop::AchievementInputs in = achievementInputs();
+  const uint32_t mask = inkpop::unlockedMask(in);
+  Preferences prefs;
+  if (!prefs.begin("inkpop", false)) return false;
+  const uint32_t seen = prefs.getUInt("achv", 0);
+  if ((mask | seen) != seen) prefs.putUInt("achv", mask | seen);
+  prefs.end();
+  const uint32_t fresh = mask & ~seen;
+  if (fresh == 0) return false;
+  inkpop::drawUnlocked(ui, in, fresh);
+  ui.present(true);
+  screen = Screen::Fold;
+  return true;
 }
 
 // Plays the fold animation once when the streak reaches a new origami shape.
@@ -388,7 +450,7 @@ bool celebrateFold() {
 }
 
 void showHome(bool full = false) {
-  if (celebrateFold()) return;
+  if (celebrateFold() || celebrateAchievements()) return;
   screen = Screen::Home;
   drawHome();
   ui.present(full);
@@ -1005,7 +1067,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1073,8 +1135,32 @@ void loop() {
     }
 
     case Screen::Stats:
-      if (home || power || left || right || tapped) showHome();
+      if (tapped && inkpop::statsAchievementsHit(ui, tap.x, tap.y)) {
+        achievementsPage = 0;
+        showAchievements();
+      } else if (right || power) {
+        achievementsPage = 0;
+        showAchievements();
+      } else if (home || left || tapped) {
+        showHome();
+      }
       break;
+
+    case Screen::Achievements: {
+      const int pages = (inkpop::kAchievementCount + inkpop::kAchievementsPerPage - 1) / inkpop::kAchievementsPerPage;
+      const bool next = right || power || (swiped && swipeEnd.y < swipeStart.y - 60);
+      const bool prev = left || (swiped && swipeEnd.y > swipeStart.y + 60);
+      if (home || (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW)) {
+        showStats();
+      } else if (next && achievementsPage + 1 < pages) {
+        ++achievementsPage;
+        showAchievements();
+      } else if (prev && achievementsPage > 0) {
+        --achievementsPage;
+        showAchievements();
+      }
+      break;
+    }
 
     case Screen::Chapters: {
       const int n = static_cast<int>(epub.tocCount());
@@ -1146,7 +1232,10 @@ void loop() {
       else if (left) hit = inkpop::PickHit::Another;
       else if (home) hit = inkpop::PickHit::Back;
       else if (tapped) hit = inkpop::pickHit(ui, tap.x, tap.y);
-      if (hit == inkpop::PickHit::Read) openBook(library.books()[pickIndex]);
+      if (hit == inkpop::PickHit::Read) {
+        setPrefFlag("usedPick");
+        openBook(library.books()[pickIndex]);
+      }
       else if (hit == inkpop::PickHit::Another) showPick(true);
       else if (hit == inkpop::PickHit::Back) showLibrary();
       break;

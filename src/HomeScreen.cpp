@@ -163,7 +163,13 @@ HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y) {
   return HomeHit::None;
 }
 
-void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current) {
+Rect achievementsRect(const Ui& ui) {
+  return Rect{kPad, static_cast<int16_t>(ui.height() - 66), static_cast<int16_t>(ui.width() - 2 * kPad), 52};
+}
+
+bool statsAchievementsHit(const Ui& ui, int16_t x, int16_t y) { return inside(achievementsRect(ui), x, y); }
+
+void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current, int achieved, int achievements) {
   ui.clear();
   ui.drawStatusBar();
   const int16_t w = ui.width();
@@ -213,7 +219,10 @@ void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current) {
   }
   y = static_cast<int16_t>(y + 7 * 26 + 8);
 
-  if (current.bookPath != nullptr && y + 40 < ui.height()) {
+  char ach[48];
+  snprintf(ach, sizeof(ach), "Achievements  %d / %d", achieved, achievements);
+  button(ui, achievementsRect(ui), ach, true);
+  if (current.bookPath != nullptr && y + 40 < achievementsRect(ui).y) {
     char line[96];
     char read[16];
     formatDuration(current.stats.seconds, read, sizeof(read));

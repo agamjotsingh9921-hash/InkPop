@@ -22,6 +22,8 @@ enum class HomeHit : uint8_t { None, Continue, Library, Stats, Settings };
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y);
 
 // The reading-stats page: totals, streaks, and when you read.
-void drawStatsPage(Ui& ui, const GlobalStats& global, const HomeView& current);
+void drawStatsPage(Ui& ui, const GlobalStats& global, const HomeView& current, int achieved, int achievements);
+// The "Achievements" button at the bottom of the stats page.
+bool statsAchievementsHit(const Ui& ui, int16_t x, int16_t y);
 
 }  // namespace inkpop
