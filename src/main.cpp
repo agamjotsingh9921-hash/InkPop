@@ -49,6 +49,11 @@ void show(const uint8_t* image, EInkDisplay::RefreshMode mode) {
 }  // namespace
 
 void setup() {
+  // Must come first: the X4 Pro's power latch (GPIO1) keeps the board on and
+  // powers the touch controller. Without it the reader switches itself off
+  // right after boot, while the e-ink screen keeps showing the last image.
+  BoardConfig::holdPowerRails();
+
   Serial.begin(115200);
   Serial.printf("[inkpop] InkPop %s starting\n", INKPOP_VERSION);
 
@@ -71,12 +76,18 @@ void loop() {
     goToSleep();
   }
 
+  // Any button (Left, Right, or a touch tap / Home key, which the SDK reports
+  // as buttons) switches between the two screens. Power is handled above.
+  bool pressed = false;
   for (uint8_t b = InputManager::BTN_BACK; b <= InputManager::BTN_DOWN; ++b) {
-    if (!input.wasPressed(b)) continue;
-    Serial.printf("[inkpop] button: %s\n", InputManager::getButtonName(b));
+    if (input.wasPressed(b)) {
+      Serial.printf("[inkpop] button: %s\n", InputManager::getButtonName(b));
+      pressed = true;
+    }
+  }
+  if (pressed) {
     current = current == Screen::Splash ? Screen::Hello : Screen::Splash;
     show(current == Screen::Hello ? kHelloScreen : kSplashScreen, EInkDisplay::FAST_REFRESH);
-    break;
   }
 
   delay(10);
