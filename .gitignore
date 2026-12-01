@@ -1,0 +1,4 @@
+.pio/
+.vscode/
+src/generated/*_preview.png
+platformio.local.ini
