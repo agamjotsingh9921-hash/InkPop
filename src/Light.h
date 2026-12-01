@@ -18,14 +18,16 @@ class Light {
   uint8_t warmth() const { return warmth_; }          // 0 = cool .. 100 = warm
 
   void toggle();
-  void setBrightness(int percent);  // also switches the light on
+  // `save` = false applies the change right away without writing it to flash,
+  // for live dragging; call save() when the finger lifts.
+  void setBrightness(int percent, bool save = true);  // also switches the light on
   void changeBrightness(int delta) { setBrightness(brightness_ + delta); }
-  void setWarmth(int percent);
+  void setWarmth(int percent, bool save = true);
+  void save();
   void prepareForSleep() { fl_.prepareForDeepSleep(); }
 
  private:
   void apply();
-  void save();
 
   FrontlightManager fl_;
   bool on_ = false;
@@ -47,5 +49,9 @@ struct ShadeTap {
   int value = 0;  // percent for Brightness / Warmth
 };
 ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y);
+
+// Percent for a finger at `x` on the Brightness or Warmth bar (for dragging;
+// the finger may wander off the bar vertically).
+int shadeBarPercent(const Ui& ui, ShadeHit bar, int16_t x);
 
 }  // namespace inkpop

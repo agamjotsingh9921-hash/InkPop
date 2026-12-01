@@ -22,10 +22,11 @@ bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 0) {
   return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
 }
 
-// Percent for a tap at `x` along a bar, rounded to steps of 5.
+// Percent for a finger at `x` along a bar, rounded to steps of 5 and clamped.
 int percentAt(const Rect& bar, int16_t x) {
   const int raw = ((x - bar.x) * 100 + bar.width / 2) / bar.width;
-  return ((raw + 2) / 5) * 5;
+  const int stepped = ((raw + 2) / 5) * 5;
+  return stepped < 0 ? 0 : (stepped > 100 ? 100 : stepped);
 }
 
 void bar(Ui& ui, const Rect& r, int percent) {
@@ -85,17 +86,17 @@ void Light::toggle() {
   save();
 }
 
-void Light::setBrightness(int percent) {
+void Light::setBrightness(int percent, bool save) {
   brightness_ = clampPercent(percent, 1);
   on_ = true;  // choosing a brightness implies wanting light
   apply();
-  save();
+  if (save) this->save();
 }
 
-void Light::setWarmth(int percent) {
+void Light::setWarmth(int percent, bool save) {
   warmth_ = clampPercent(percent, 0);
   apply();
-  save();
+  if (save) this->save();
 }
 
 // ------------------------------------------------------------------ shade
@@ -153,6 +154,14 @@ ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y) {
     tap.value = percentAt(barRect(ui, kWarmthBarY), x);
   }
   return tap;
+}
+
+}  // namespace inkpop
+
+namespace inkpop {
+
+int shadeBarPercent(const Ui& ui, ShadeHit bar, int16_t x) {
+  return percentAt(barRect(ui, bar == ShadeHit::Warmth ? kWarmthBarY : kBrightnessBarY), x);
 }
 
 }  // namespace inkpop

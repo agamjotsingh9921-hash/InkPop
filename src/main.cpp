@@ -57,6 +57,9 @@ inkpop::Light light;
 enum class Screen : uint8_t { Library, Reader, Notice };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
+// Bar being dragged in the light shade (None when no finger is on a bar).
+inkpop::ShadeHit dragging = inkpop::ShadeHit::None;
+int dragValue = -1;
 int selected = 0;
 int topRow = 0;
 String notice;  // message shown on the Notice screen
@@ -231,6 +234,44 @@ void loop() {
 
   // The light shade sits on top of the library or reader and takes input first.
   if (shadeOpen) {
+    // Dragging a bar: the light follows the finger right away; the e-ink bar
+    // and the saved setting update once the finger lifts.
+    float px = 0, py = 0;
+    if (input.wasTouchPressedAt(px, py)) {
+      const freeink::ui::Point p = ui.touchToCanvas(px, py);
+      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, p.x, p.y);
+      if (hit.hit == inkpop::ShadeHit::Brightness || hit.hit == inkpop::ShadeHit::Warmth) {
+        dragging = hit.hit;
+        dragValue = hit.value;  // a quick tap may lift before the next check
+        if (dragging == inkpop::ShadeHit::Brightness) {
+          light.setBrightness(dragValue, false);
+        } else {
+          light.setWarmth(dragValue, false);
+        }
+      }
+    }
+    if (dragging != inkpop::ShadeHit::None) {
+      float hx = 0, hy = 0;
+      if (input.isTouchHeldAt(hx, hy)) {
+        const int v = inkpop::shadeBarPercent(ui, dragging, ui.touchToCanvas(hx, hy).x);
+        if (v != dragValue) {
+          dragValue = v;
+          if (dragging == inkpop::ShadeHit::Brightness) {
+            light.setBrightness(v, false);
+          } else {
+            light.setWarmth(v, false);
+          }
+        }
+      } else {
+        // Finger lifted (this also covers a plain tap on a bar).
+        dragging = inkpop::ShadeHit::None;
+        light.save();
+        showShade();
+      }
+      delay(10);
+      return;
+    }
+
     if (power || home || (swiped && swipeEnd.y < swipeStart.y - 40)) {
       closeShade();
     } else if (left) {

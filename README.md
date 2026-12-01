@@ -24,7 +24,7 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 | Library | **Left / Right**: move. **Tap a book** or **press Power**: open |
 | Reading | **Right** or tap the right half: next page. **Left** or tap the left half: previous page |
 | Reading | **Home key** or **press Power**: back to the library |
-| Library or reading | **Swipe down from the top edge**: front light shade. Tap the bars to set brightness and warmth; swipe up, tap below it or press Power to close |
+| Library or reading | **Swipe down from the top edge**: front light shade. Slide or tap the bars to set brightness and warmth; swipe up, tap below it or press Power to close |
 | Anywhere | **Hold Power 1 second**: sleep. Press Power to wake |
 
 Books are found in the SD card's top folder and one level of subfolders.
