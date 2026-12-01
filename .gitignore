@@ -4,3 +4,5 @@ src/generated/*_preview.png
 platformio.local.ini
 src/generated/covers_preview/
 release/
+tools/.cover_art_cache/
+tools/__pycache__/

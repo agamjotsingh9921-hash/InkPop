@@ -694,6 +694,10 @@ String EpubReader::author() const {
 }
 
 void EpubReader::makeThumb(Ui& ui) {
+  if (builtin_ != nullptr) {
+    forgetThumb(path_.c_str());  // the built-in picture is drawn directly (sharper)
+    return;
+  }
   renderCover(ui);
   saveThumbFromScreen(ui, path_.c_str());
 }

@@ -28,6 +28,10 @@ void drawPlainCover(Ui& ui, Rect area, const char* title, const char* author);
 // Thumbnails: a half-size copy (240x400) of the whole cover screen.
 constexpr int16_t kThumbW = 240;
 constexpr int16_t kThumbH = 400;
+// Books shown with a built-in cover keep no thumbnail file: drawThumb() and
+// drawThumbFullScreen() draw the built-in picture instead.
+// Deletes a book's thumbnail (it is made again when the book next opens).
+void forgetThumb(const char* bookPath);
 // Saves the cover currently on screen as the thumbnail for `bookPath`.
 void saveThumbFromScreen(Ui& ui, const char* bookPath);
 bool hasThumb(const char* bookPath);

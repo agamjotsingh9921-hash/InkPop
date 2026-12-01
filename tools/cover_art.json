@@ -1,0 +1,261 @@
+[
+ {
+  "stem": "001_alices_adventures_in_wonderland",
+  "title": "Alice's Adventures in Wonderland",
+  "author": "Lewis Carroll",
+  "file": "Alice par John Tenniel 02.png",
+  "short_credit": "Illustration: John Tenniel, 1865",
+  "mode": "line"
+ },
+ {
+  "stem": "002_pride_and_prejudice",
+  "title": "Pride and Prejudice",
+  "author": "Jane Austen",
+  "file": "Houghton Typ 805.94.8320 - Pride and Prejudice, 1894, Hugh Thomson - superior dancing.jpg",
+  "short_credit": "Illustration: Hugh Thomson, 1894",
+  "mode": "line",
+  "crop": [
+   0,
+   0,
+   1,
+   0.86
+  ]
+ },
+ {
+  "stem": "003_frankenstein",
+  "title": "Frankenstein",
+  "author": "Mary Shelley",
+  "file": "Frontispiece to Frankenstein 1831.jpg",
+  "short_credit": "Illustration: Theodor von Holst, 1831",
+  "mode": "line"
+ },
+ {
+  "stem": "004_moby_dick",
+  "title": "Moby-Dick",
+  "author": "Herman Melville",
+  "file": "Moby Dick final chase.jpg",
+  "short_credit": "Illustration: I. W. Taber, 1902",
+  "mode": "tone"
+ },
+ {
+  "stem": "005_great_expectations",
+  "title": "Great Expectations",
+  "author": "Charles Dickens",
+  "file": "Pip waits on Miss havisham, by Marcus Stone.jpg",
+  "short_credit": "Illustration: Marcus Stone, 1862",
+  "mode": "line"
+ },
+ {
+  "stem": "006_jane_eyre",
+  "title": "Jane Eyre",
+  "author": "Charlotte Bronte",
+  "file": "P107b.jpg",
+  "short_credit": "Illustration: F. H. Townsend, 1897",
+  "mode": "line",
+  "threshold": 190
+ },
+ {
+  "stem": "007_wuthering_heights",
+  "title": "Wuthering Heights",
+  "author": "Emily Bronte",
+  "file": "John Atkinson Grimshaw (1836-1893) - Silver Moonlight - 1983.444 - Kirklees Museums and Galleries.jpg",
+  "short_credit": "Painting: John Atkinson Grimshaw, 1886",
+  "mode": "tone"
+ },
+ {
+  "stem": "008_a_tale_of_two_cities",
+  "title": "A Tale of Two Cities",
+  "author": "Charles Dickens",
+  "file": "T2C, Fred Barnard, The Carmagnole (III,5).jpeg",
+  "short_credit": "Illustration: Fred Barnard, 1870s",
+  "mode": "line",
+  "crop": [
+   0.2,
+   0,
+   0.8,
+   1
+  ]
+ },
+ {
+  "stem": "009_dracula",
+  "title": "Dracula",
+  "author": "Bram Stoker",
+  "file": "Dracula Archibald Constable and Company 1901.jpg",
+  "short_credit": "From the cover of the 1901 edition",
+  "mode": "line",
+  "crop": [
+   0.03,
+   0.22,
+   0.765,
+   0.815
+  ]
+ },
+ {
+  "stem": "010_the_picture_of_dorian_gray",
+  "title": "The Picture of Dorian Gray",
+  "author": "Oscar Wilde",
+  "file": "Doriangray.jpg",
+  "short_credit": "Illustration: Eugene Dete after Paul Thiriat, 1908",
+  "mode": "tone",
+  "gamma": 1.6
+ },
+ {
+  "stem": "011_treasure_island",
+  "title": "Treasure Island",
+  "author": "Robert Louis Stevenson",
+  "file": "N. C. Wyeth - Treasure Island - Blind Pew.jpg",
+  "short_credit": "Illustration: N. C. Wyeth, 1911",
+  "mode": "tone",
+  "crop": [
+   0,
+   0,
+   1,
+   0.9
+  ],
+  "gamma": 0.7
+ },
+ {
+  "stem": "012_the_adventures_of_tom_sawyer",
+  "title": "The Adventures of Tom Sawyer",
+  "author": "Mark Twain",
+  "file": "Adventures of Tom Sawyer-pg040.png",
+  "short_credit": "Illustration: True Williams, 1876",
+  "mode": "line"
+ },
+ {
+  "stem": "013_adventures_of_huckleberry_finn",
+  "title": "Adventures of Huckleberry Finn",
+  "author": "Mark Twain",
+  "file": "Huckleberry-finn-with-rabbit.jpg",
+  "short_credit": "Illustration: E. W. Kemble, 1884",
+  "mode": "line",
+  "crop": [
+   0,
+   0,
+   1,
+   0.93
+  ]
+ },
+ {
+  "stem": "014_little_women",
+  "title": "Little Women",
+  "author": "Louisa May Alcott",
+  "file": "Houghton AC85.Aℓ194L.1869 pt.2aa - Little Women, illustration 116.jpg",
+  "short_credit": "Illustration: May Alcott, 1868",
+  "mode": "line",
+  "crop": [
+   0,
+   0,
+   1,
+   0.86
+  ]
+ },
+ {
+  "stem": "015_anne_of_green_gables",
+  "title": "Anne of Green Gables",
+  "author": "L. M. Montgomery",
+  "file": "Montgomery Anne of Green Gables.jpg",
+  "short_credit": "Illustration: George Gibbs, 1908 cover",
+  "mode": "tone",
+  "crop": [
+   0.22,
+   0.17,
+   0.78,
+   0.62
+  ]
+ },
+ {
+  "stem": "016_the_secret_garden",
+  "title": "The Secret Garden",
+  "author": "Frances Hodgson Burnett",
+  "file": "The Secret Garden book cover - Project Gutenberg eText 17396.jpg",
+  "short_credit": "From the cover of the 1911 edition",
+  "mode": "tone",
+  "crop": [
+   0.18,
+   0.14,
+   0.82,
+   0.84
+  ]
+ },
+ {
+  "stem": "017_the_wonderful_wizard_of_oz",
+  "title": "The Wonderful Wizard of Oz",
+  "author": "L. Frank Baum",
+  "file": "Illustration by W. W. Denslow from The Wonderful Wizard of Oz.jpg",
+  "short_credit": "Illustration: W. W. Denslow, 1900",
+  "mode": "line"
+ },
+ {
+  "stem": "018_the_jungle_book",
+  "title": "The Jungle Book",
+  "author": "Rudyard Kipling",
+  "file": "Jungle Book (1913) Mowgli and the Lone Wolf.png",
+  "short_credit": "Illustration: Maurice Detmold, 1908",
+  "mode": "tone"
+ },
+ {
+  "stem": "019_the_adventures_of_sherlock_holmes",
+  "title": "The Adventures of Sherlock Holmes",
+  "author": "Arthur Conan Doyle",
+  "file": "Portrait of Sherlock Holmes by Sidney Paget-Cropped.jpg",
+  "short_credit": "Illustration: Sidney Paget, 1904",
+  "mode": "tone"
+ },
+ {
+  "stem": "021_the_war_of_the_worlds",
+  "title": "The War of the Worlds",
+  "author": "H. G. Wells",
+  "file": "The War of the Worlds by Henrique Alvim Corrêa, original graphic 15.jpg",
+  "short_credit": "Illustration: Henrique Alvim Correa, 1906",
+  "mode": "tone"
+ },
+ {
+  "stem": "023_flatland",
+  "title": "Flatland",
+  "author": "Edwin A. Abbott",
+  "file": "Flatland (first edition) wrapper - restored.png",
+  "short_credit": "From the cover of the 1884 edition",
+  "mode": "line"
+ },
+ {
+  "stem": "024_gullivers_travels",
+  "title": "Gulliver's Travels",
+  "author": "Jonathan Swift",
+  "file": "Gulliver-Rackham-008.jpg",
+  "short_credit": "Illustration: Arthur Rackham, 1899",
+  "mode": "line"
+ },
+ {
+  "stem": "025_robinson_crusoe",
+  "title": "Robinson Crusoe",
+  "author": "Daniel Defoe",
+  "file": "Crusoe 2 (by Paget).jpg",
+  "short_credit": "Illustration: Walter Paget, 1891",
+  "mode": "line"
+ },
+ {
+  "stem": "026_the_importance_of_being_earnest",
+  "title": "The Importance of Being Earnest",
+  "author": "Oscar Wilde",
+  "file": "The Importance of Being Earnest - Cigarettecase.jpg",
+  "short_credit": "From the 1895 premiere",
+  "mode": "tone"
+ },
+ {
+  "stem": "027_walden",
+  "title": "Walden",
+  "author": "Henry David Thoreau",
+  "file": "Title page of Henry D. Thoreau, Walden; or life in the woods, 1854, showing Thoreau's hut at Walden Pond, Massachusetts LCCN96517797.jpg",
+  "short_credit": "From the 1854 title page",
+  "mode": "line"
+ },
+ {
+  "stem": "028_the_scarlet_letter",
+  "title": "The Scarlet Letter",
+  "author": "Nathaniel Hawthorne",
+  "file": "Hester and Arthur Dimmesdale, Hugh Thomson - Scarlet Letter illustration.jpg",
+  "short_credit": "Illustration: Hugh Thomson, 1915",
+  "mode": "line"
+ }
+]

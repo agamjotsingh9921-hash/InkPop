@@ -13,6 +13,7 @@ namespace inkpop {
 namespace {
 
 constexpr size_t kCoverBytes = kBuiltinCoverW / 8 * kBuiltinCoverH;  // 1 bit per pixel
+constexpr size_t kSmallCoverBytes = kBuiltinSmallW / 8 * kBuiltinSmallH;
 constexpr size_t kThumbBytes = kThumbW / 8 * kThumbH;
 
 // Logical portrait (lx, ly) -> panel framebuffer bit (panel is landscape).
@@ -59,31 +60,44 @@ const BuiltinCover* builtinCoverFor(const char* bookPath) {
 
 const char* builtinCoverAuthor(const BuiltinCover* cover) { return cover != nullptr ? cover->author : ""; }
 
-bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
-  if (cover == nullptr) return false;
-  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kCoverBytes));
-  if (bits == nullptr) return false;
-  const size_t n = tinfl_decompress_mem_to_mem(bits, kCoverBytes, kBuiltinCoverData + cover->offset, cover->size,
-                                               TINFL_FLAG_PARSE_ZLIB_HEADER);
-  if (n != kCoverBytes) {
+// Unpacks the full-size (or the half-size) picture of a built-in cover.
+uint8_t* unpackBuiltin(const BuiltinCover* cover, bool small) {
+  const size_t bytes = small ? kSmallCoverBytes : kCoverBytes;
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(bytes));
+  if (bits == nullptr) return nullptr;
+  const size_t n = tinfl_decompress_mem_to_mem(bits, bytes, kBuiltinCoverData + (small ? cover->smallOffset : cover->offset),
+                                               small ? cover->smallSize : cover->size, TINFL_FLAG_PARSE_ZLIB_HEADER);
+  if (n != bytes) {
     Serial.printf("[inkpop] built-in cover %s unpacked %u bytes\n", cover->stem, static_cast<unsigned>(n));
     freeLarge(bits);
-    return false;
+    return nullptr;
   }
+  return bits;
+}
+
+bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
+  if (cover == nullptr) return false;
+  // The half-size picture was made from the original artwork, so it is much
+  // sharper than shrinking the full one here.
+  const bool small = area.width <= kBuiltinSmallW && area.height <= kBuiltinSmallH;
+  const int32_t srcW = small ? kBuiltinSmallW : kBuiltinCoverW;
+  const int32_t srcH = small ? kBuiltinSmallH : kBuiltinCoverH;
+  uint8_t* bits = unpackBuiltin(cover, small);
+  if (bits == nullptr) return false;
   // Fit, keeping the cover's shape, and center in `area`.
-  int32_t w = area.width, h = static_cast<int32_t>(kBuiltinCoverH) * area.width / kBuiltinCoverW;
+  int32_t w = area.width, h = srcH * area.width / srcW;
   if (h > area.height) {
     h = area.height;
-    w = static_cast<int32_t>(kBuiltinCoverW) * area.height / kBuiltinCoverH;
+    w = srcW * area.height / srcH;
   }
   const int16_t x0 = static_cast<int16_t>(area.x + (area.width - w) / 2);
   const int16_t y0 = static_cast<int16_t>(area.y + (area.height - h) / 2);
-  constexpr int kRowBytes = kBuiltinCoverW / 8;
+  const int32_t rowBytes = srcW / 8;
   for (int32_t y = 0; y < h; ++y) {
-    const int32_t sy = y * kBuiltinCoverH / h;
-    const uint8_t* row = bits + sy * kRowBytes;
+    const int32_t sy = y * srcH / h;
+    const uint8_t* row = bits + sy * rowBytes;
     for (int32_t x = 0; x < w; ++x) {
-      const int32_t sx = x * kBuiltinCoverW / w;
+      const int32_t sx = x * srcW / w;
       const bool white = row[sx / 8] & (0x80 >> (sx % 8));
       setPixel(ui, static_cast<int16_t>(x0 + x), static_cast<int16_t>(y0 + y), !white);
     }
@@ -156,11 +170,21 @@ bool hasThumb(const char* bookPath) {
   return SdMan.exists(path);
 }
 
+void forgetThumb(const char* bookPath) {
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  SdMan.remove(path);
+}
+
 bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y) {
   char path[48];
   cardPath(bookPath, "thm", path, sizeof(path));
   FsFile f = SdMan.open(path, O_RDONLY);
-  if (!f) return false;
+  if (!f) {
+    // Not opened yet: a built-in cover can still be shown.
+    const BuiltinCover* builtin = builtinCoverFor(bookPath);
+    return builtin != nullptr && drawBuiltinCover(ui, builtin, Rect{x, y, kThumbW, kThumbH});
+  }
   uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
   if (bits == nullptr) {
     f.close();
@@ -186,7 +210,10 @@ bool drawThumbFullScreen(Ui& ui, const char* bookPath) {
   char path[48];
   cardPath(bookPath, "thm", path, sizeof(path));
   FsFile f = SdMan.open(path, O_RDONLY);
-  if (!f) return false;
+  if (!f) {
+    const BuiltinCover* builtin = builtinCoverFor(bookPath);
+    return builtin != nullptr && drawBuiltinCover(ui, builtin, Rect{0, 0, ui.width(), ui.height()});
+  }
   uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
   if (bits == nullptr) {
     f.close();

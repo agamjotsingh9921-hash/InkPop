@@ -1074,6 +1074,19 @@ void setup() {
   epub.setSettings(settings);
   library.scan();
   loadBookStatus();
+  // New built-in covers (version 2): drop thumbnails saved from the old ones.
+  {
+    Preferences prefs;
+    if (prefs.begin("inkpop", false)) {
+      if (prefs.getUChar("coverVer", 1) < 2) {
+        for (const Book& b : library.books()) {
+          if (inkpop::builtinCoverFor(b.path.c_str()) != nullptr) inkpop::forgetThumb(b.path.c_str());
+        }
+        prefs.putUChar("coverVer", 2);
+      }
+      prefs.end();
+    }
+  }
   openFolder = -1;
   lastActivity = millis();
 
