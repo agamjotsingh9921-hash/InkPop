@@ -11,6 +11,9 @@ constexpr int16_t kLibraryHeaderH = 76;
 constexpr int16_t kLibraryFooterH = 44;
 constexpr int16_t kLibraryRowH = 58;
 
+// The "Light" button in the library header.
+Rect libraryLightButton(const Ui& ui);
+
 // `topRow` is the first visible row; it is adjusted to keep `selected` on screen.
 void drawLibrary(Ui& ui, const Library& library, int selected, int& topRow);
 

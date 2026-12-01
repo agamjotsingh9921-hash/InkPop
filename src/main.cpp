@@ -3,8 +3,10 @@
 // Screens: splash -> library (books on the SD card) -> reader.
 // X4 Pro controls:
 //   Library: Left/Right move, tap a book or press Power to open.
+//            Tap "Light" for the front light panel.
 //   Reader:  Right / tap right side = next page, Left / tap left side = previous,
-//            tap the top of the screen, the Home key or press Power = back to library.
+//            tap the top of the page = front light, Home key or Power = back to library.
+//   Light:   tap the buttons, Left/Right = brightness, Power/Home = done.
 //   Anywhere: hold Power for 1 second to sleep.
 
 #include <Arduino.h>
@@ -15,6 +17,7 @@
 #include <XteinkDetect.h>
 
 #include "Library.h"
+#include "Light.h"
 #include "LibraryScreen.h"
 #include "TxtReader.h"
 #include "Ui.h"
@@ -41,9 +44,11 @@ InputManager input;
 inkpop::Ui ui(display);
 inkpop::Library library;
 inkpop::TxtReader reader;
+inkpop::Light light;
 
-enum class Screen : uint8_t { Library, Reader, Notice };
+enum class Screen : uint8_t { Library, Reader, Notice, Light };
 Screen screen = Screen::Library;
+Screen lightReturn = Screen::Library;  // where the light panel goes back to
 int selected = 0;
 int topRow = 0;
 String notice;  // message shown on the Notice screen
@@ -56,6 +61,7 @@ void showImage(const uint8_t* image) {
 [[noreturn]] void goToSleep() {
   Serial.println("[inkpop] going to sleep");
   reader.close();
+  light.prepareForSleep();
   showImage(kSleepScreen);
   display.deepSleep();
   input.prepareForDeepSleep();
@@ -107,6 +113,25 @@ void moveSelection(int delta) {
   showLibrary();
 }
 
+// ------------------------------------------------------------------ light
+
+void showLightPanel() {
+  if (screen != Screen::Light) lightReturn = screen;
+  screen = Screen::Light;
+  inkpop::drawLightPanel(ui, light);
+  ui.present();
+}
+
+void closeLightPanel() {
+  if (lightReturn == Screen::Reader && reader.isOpen()) {
+    screen = Screen::Reader;
+    reader.render(ui);
+    ui.present();
+  } else {
+    showLibrary();
+  }
+}
+
 // ----------------------------------------------------------------- reader
 
 void turnPage(bool forward) {
@@ -127,6 +152,7 @@ void setup() {
   // Must come first: the X4 Pro's power latch (GPIO1) keeps the board on and
   // powers the touch controller.
   BoardConfig::holdPowerRails();
+  light.begin();
 
   Serial.begin(115200);
   Serial.printf("[inkpop] InkPop %s starting\n", INKPOP_VERSION);
@@ -172,6 +198,9 @@ void loop() {
         moveSelection(+1);
       } else if (power || input.wasPressed(InputManager::BTN_CONFIRM)) {
         openSelected();
+      } else if (tapped && tap.y < kLibraryHeaderH) {
+        const Rect b = inkpop::libraryLightButton(ui);
+        if (tap.x >= b.x - 20 && tap.y <= b.y + b.height + 10) showLightPanel();
       } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
         const int idx = topRow + (tap.y - kLibraryHeaderH) / kLibraryRowH;
         if (idx < static_cast<int>(library.books().size())) {
@@ -182,14 +211,35 @@ void loop() {
       break;
 
     case Screen::Reader:
-      if (home || power || (tapped && tap.y < ui.height() / 6)) {
+      if (home || power) {
         closeBook();
+      } else if (tapped && tap.y < ui.height() / 6) {
+        showLightPanel();
       } else if (right || (tapped && tap.x >= ui.width() / 2)) {
         turnPage(true);
       } else if (left || (tapped && tap.x < ui.width() / 2)) {
         turnPage(false);
       }
       break;
+
+    case Screen::Light: {
+      using inkpop::LightAction;
+      LightAction a = LightAction::None;
+      if (power || home) a = LightAction::Close;
+      else if (left) a = LightAction::Dimmer;
+      else if (right) a = LightAction::Brighter;
+      else if (tapped) a = inkpop::lightPanelHit(ui, tap.x, tap.y);
+      switch (a) {
+        case LightAction::None: break;
+        case LightAction::Close: closeLightPanel(); break;
+        case LightAction::Toggle: light.toggle(); showLightPanel(); break;
+        case LightAction::Dimmer: light.changeBrightness(-10); showLightPanel(); break;
+        case LightAction::Brighter: light.changeBrightness(+10); showLightPanel(); break;
+        case LightAction::Cooler: light.changeWarmth(-10); showLightPanel(); break;
+        case LightAction::Warmer: light.changeWarmth(+10); showLightPanel(); break;
+      }
+      break;
+    }
 
     case Screen::Notice:
       if (left || right || power || home || tapped) showLibrary();
