@@ -23,6 +23,7 @@
 #include "EpubReader.h"
 #include "HomeScreen.h"
 #include "Achievements.h"
+#include "Highlights.h"
 #include "Origami.h"
 #include "PickScreen.h"
 #include "SettingsScreen.h"
@@ -68,7 +69,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -79,6 +80,11 @@ inkpop::MenuState menu;
 bool menuOpen = false;
 inkpop::MenuHit menuDrag = inkpop::MenuHit::None;
 std::vector<inkpop::Bookmark> marks;  // bookmarks of the open book
+std::vector<inkpop::Highlight> highlights;  // highlights of the open book
+// Highlighting: 0 = off, 1 = tap the first word, 2 = tap the last word, 3 = save?
+int hlStep = 0;
+int hlFirst = -1, hlLast = -1;
+int hlSel = 0, hlTop = 0;  // highlights list position
 int chapterSel = 0, chapterTop = 0;   // chapter list position
 // Bar being dragged in the light shade (None when no finger is on a bar).
 inkpop::ShadeHit dragging = inkpop::ShadeHit::None;
@@ -482,6 +488,10 @@ void openBook(const Book& b) {
     return;
   }
   currentBook = b.path;
+  hlStep = 0;
+  epub.setSelection(-1, -1);
+  highlights = readingEpub ? inkpop::loadHighlights(b.path.c_str()) : std::vector<inkpop::Highlight>();
+  epub.setHighlights(&highlights);
   lastBookIndex = findBook(b.path.c_str());
   pageTurns = 0;
   tracker.start(b.path.c_str());
@@ -689,6 +699,7 @@ void openMenu() {
   marks = inkpop::loadBookmarks(currentBook.c_str());
   menu.marks = &marks;
   menu.finished = isFinished(lastBookIndex);
+  menu.highlightCount = static_cast<int>(highlights.size());
   showMenu();
 }
 
@@ -748,6 +759,125 @@ void showPageAfterJump(bool ok) {
 }
 
 // ------------------------------------------------------------- chapters
+
+// ------------------------------------------------------------- highlights
+
+// The bar at the bottom while picking words: a message and buttons.
+constexpr int16_t kHlBarH = 76;
+Rect hlButton(int i) {  // 0 = Cancel, 1 = Save
+  return Rect{static_cast<int16_t>(i == 0 ? kPad : ui.width() - kPad - 130), static_cast<int16_t>(ui.height() - kHlBarH + 16),
+              130, 46};
+}
+
+void showHighlighting() {
+  epub.setSelection(hlFirst, hlStep == 3 ? hlLast : (hlStep == 2 ? hlFirst : -1));
+  renderBook();
+  const int16_t w = ui.width();
+  const int16_t y = static_cast<int16_t>(ui.height() - kHlBarH);
+  ui.fill(Rect{0, y, w, kHlBarH}, Color::White);
+  ui.fill(Rect{0, y, w, 3}, Color::Black);
+  const char* msg = hlStep == 1 ? "Tap the first word" : (hlStep == 2 ? "Now tap the last word" : "Save this highlight?");
+  const int16_t lh = ui.lineHeight(inkpop::FontUi);
+  ui.text(Rect{static_cast<int16_t>(kPad + 140), static_cast<int16_t>(y + (kHlBarH - lh) / 2 + 2),
+               static_cast<int16_t>(w - 2 * kPad - 280), lh},
+          msg, inkpop::FontUi, TextAlign::Center);
+  for (int i = 0; i < (hlStep == 3 ? 2 : 1); ++i) {
+    const Rect r = hlButton(i);
+    if (i == 1) ui.canvas().fill(r, inkpop::Paint::solid(Color::Black), 23);
+    else ui.canvas().stroke(r, inkpop::Paint::solid(Color::Black), 2, 23);
+    ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - lh) / 2), r.width, lh}, i == 0 ? "Cancel" : "Save",
+            inkpop::FontUi, TextAlign::Center, i == 1);
+  }
+  ui.present();
+}
+
+void startHighlighting(int firstWord) {
+  if (!readingEpub || epub.onCover()) return;
+  hlFirst = firstWord;
+  hlLast = -1;
+  hlStep = firstWord >= 0 ? 2 : 1;
+  showHighlighting();
+}
+
+void stopHighlighting() {
+  hlStep = 0;
+  epub.setSelection(-1, -1);
+  renderBook();
+  ui.present(true);
+}
+
+void saveHighlight() {
+  inkpop::Highlight h;
+  h.pos = epub.position();
+  h.percent = epub.percent();
+  h.text = epub.wordsText(hlFirst, hlLast);
+  if (h.text.length() > 0) {
+    if (highlights.size() >= inkpop::kMaxHighlights) highlights.erase(highlights.begin());
+    highlights.push_back(h);
+    inkpop::saveHighlights(currentBook.c_str(), highlights);
+    Preferences prefs;
+    if (prefs.begin("inkpop", false)) {
+      prefs.putUInt("hlCount", prefs.getUInt("hlCount", 0) + 1);  // for the Highlighter achievement
+      prefs.end();
+    }
+  }
+  stopHighlighting();
+}
+
+// Handles input while picking words. Returns true when it used the input.
+bool highlightInput(bool tapped, const freeink::ui::Point& tap, bool anyButton) {
+  if (hlStep == 0) return false;
+  if (anyButton) {
+    stopHighlighting();
+    return true;
+  }
+  if (!tapped) return true;
+  auto hitButton = [&](int i) {
+    const Rect r = hlButton(i);
+    return tap.x >= r.x && tap.x < r.x + r.width && tap.y >= r.y - 10 && tap.y < r.y + r.height + 10;
+  };
+  if (hitButton(0)) {
+    stopHighlighting();
+  } else if (hlStep == 3 && hitButton(1)) {
+    saveHighlight();
+  } else if (tap.y < ui.height() - kHlBarH) {
+    const int word = epub.wordAt(tap.x, tap.y);
+    if (word < 0) return true;
+    if (hlStep == 1) {
+      hlFirst = word;
+      hlStep = 2;
+    } else {
+      hlLast = word;
+      if (hlLast < hlFirst) std::swap(hlFirst, hlLast);
+      hlStep = 3;
+    }
+    showHighlighting();
+  }
+  return true;
+}
+
+void showHighlightList() {
+  screen = Screen::HighlightList;
+  static std::vector<String> labels, tags;
+  labels.clear();
+  tags.clear();
+  std::vector<inkpop::ListRow> rows;
+  const int n = static_cast<int>(highlights.size());
+  labels.reserve(n);
+  tags.reserve(n);
+  for (int i = n - 1; i >= 0; --i) {  // newest first
+    String l = "\xE2\x80\x9C";
+    l += highlights[i].text.length() > 60 ? highlights[i].text.substring(0, 58) + "..." : highlights[i].text;
+    l += "\xE2\x80\x9D";
+    labels.push_back(l);
+    tags.push_back(String(highlights[i].percent) + "%   x");
+  }
+  for (int i = 0; i < n; ++i) rows.push_back({labels[i].c_str(), tags[i].c_str()});
+  inkpop::ListView view{"Highlights", nullptr, true, "Tap to go there   x: delete", "No highlights yet. Open the menu and tap Highlight text, or hold a word.", nullptr};
+  if (hlSel >= n) hlSel = n > 0 ? n - 1 : 0;
+  inkpop::drawList(ui, view, rows, hlSel, hlTop);
+  ui.present();
+}
 
 void showChapters() {
   screen = Screen::Chapters;
@@ -966,6 +1096,16 @@ void loop() {
             showPageAfterJump(epub.jumpTo(marks[hit.index].pos));
           }
           break;
+        case MenuHit::Highlight:
+          if (closeMenu(false)) startHighlighting(-1);
+          break;
+        case MenuHit::Highlights:
+          if (closeMenu(false)) {
+            hlSel = 0;
+            hlTop = 0;
+            showHighlightList();
+          }
+          break;
         case MenuHit::Finished:
           setFinished(!menu.finished);
           menu.finished = isFinished(lastBookIndex);
@@ -1062,12 +1202,12 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen == Screen::Reader && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen == Screen::Reader && hlStep == 0 && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
     openMenu();
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1108,6 +1248,20 @@ void loop() {
       break;
 
     case Screen::Reader:
+      if (highlightInput(tapped, tap, home || power || left || right)) break;
+      {
+        // Hold a word to start a highlight there.
+        float lx = 0, ly = 0;
+        if (readingEpub && !epub.onCover() && input.wasTouchLongPress(lx, ly)) {
+          const freeink::ui::Point p = ui.touchToCanvas(lx, ly);
+          const int word = epub.wordAt(p.x, p.y);
+          if (word >= 0) {
+            input.suppressTouchContact();
+            startHighlighting(word);
+            break;
+          }
+        }
+      }
       if (home || power) {
         closeBook();
       } else if (right || (tapped && tap.x >= ui.width() / 2)) {
@@ -1225,6 +1379,44 @@ void loop() {
     case Screen::Fold:
       if (left || right || power || home || tapped) showHome(true);
       break;
+
+    case Screen::HighlightList: {
+      const int n = static_cast<int>(highlights.size());
+      const int perPage = inkpop::libraryRowsPerPage(ui);
+      auto back = [&]() {
+        screen = Screen::Reader;
+        renderBook();
+        ui.present(true);
+      };
+      if (home || (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW)) {
+        back();
+      } else if (n > 0 && (left || right)) {
+        hlSel = (hlSel + (right ? 1 : -1) + n) % n;
+        showHighlightList();
+      } else if (n > 0 && power) {
+        showPageAfterJump(epub.jumpTo(highlights[n - 1 - hlSel].pos));
+      } else if (swiped && n > perPage && (swipeEnd.y < swipeStart.y - 60 || swipeEnd.y > swipeStart.y + 60)) {
+        const int dir = swipeEnd.y < swipeStart.y ? 1 : -1;
+        int top = hlTop + dir * perPage;
+        top = top > n - perPage ? n - perPage : (top < 0 ? 0 : top);
+        hlTop = top;
+        hlSel = top;
+        showHighlightList();
+      } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
+        const int idx = hlTop + (tap.y - kLibraryHeaderH) / kLibraryRowH;
+        if (idx < n) {
+          const int real = n - 1 - idx;  // rows are newest first
+          if (tap.x > ui.width() - 80) {
+            highlights.erase(highlights.begin() + real);
+            inkpop::saveHighlights(currentBook.c_str(), highlights);
+            showHighlightList();
+          } else {
+            showPageAfterJump(epub.jumpTo(highlights[real].pos));
+          }
+        }
+      }
+      break;
+    }
 
     case Screen::Pick: {
       inkpop::PickHit hit = inkpop::PickHit::None;

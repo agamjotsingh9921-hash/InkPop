@@ -14,6 +14,7 @@
 
 #include "BookIo.h"
 #include "Covers.h"
+#include "Highlights.h"
 #include "ReadingSettings.h"
 #include "Ui.h"
 
@@ -61,6 +62,19 @@ class EpubReader {
   uint32_t chapterPage() const { return page_; }
   uint32_t chapterPages() const { return chapter_.pageCount(); }
   bool onCover() const { return onCover_; }
+
+  // --- Highlights ---------------------------------------------------------
+  // Words on the page last rendered, in reading order.
+  int wordCount() const { return static_cast<int>(words_.size()); }
+  int wordAt(int16_t x, int16_t y) const;  // -1 when not on a word
+  String wordsText(int first, int last) const;
+  // Words shown selected (inverted) on the next render; -1 clears.
+  void setSelection(int first, int last) {
+    selFirst_ = first;
+    selLast_ = last;
+  }
+  // Highlights of the open book, underlined wherever they appear.
+  void setHighlights(const std::vector<Highlight>* list) { highlights_ = list; }
 
   // Draws the cover into the framebuffer and saves it as the home-screen
   // thumbnail (the caller redraws the screen afterwards).
@@ -112,6 +126,17 @@ class EpubReader {
   const BuiltinCover* builtin_ = nullptr;  // InkPop's design for a shipped classic
   String path_;
   bool onCover_ = false;             // showing the cover page
+
+  struct PageWord {
+    int16_t x, top, w, h;
+    uint16_t start, len;  // in pageText_
+  };
+  void buildWords(const freeink::book::Page& page);
+  void drawMarks(Ui& ui);
+  std::vector<PageWord> words_;
+  String pageText_;
+  int selFirst_ = -1, selLast_ = -1;
+  const std::vector<Highlight>* highlights_ = nullptr;
 };
 
 }  // namespace inkpop

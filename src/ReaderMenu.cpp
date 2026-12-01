@@ -8,7 +8,7 @@ constexpr int16_t kBarH = 34;
 constexpr int16_t kButtonH = 44;
 constexpr int16_t kTabH = 58;
 constexpr int16_t kSlop = 12;
-constexpr int kVisibleMarks = 4;
+constexpr int kVisibleMarks = 3;
 
 int16_t top(const Ui& ui) { return static_cast<int16_t>(ui.height() - kMenuH); }
 int16_t contentW(const Ui& ui) { return static_cast<int16_t>(ui.width() - 2 * kPad); }
@@ -34,6 +34,11 @@ Rect markRow(const Ui& ui, int i) {
   return Rect{kPad, static_cast<int16_t>(top(ui) + 140 + i * 50), contentW(ui), 46};
 }
 Rect finishedRect(const Ui& ui) { return wideButton(ui, static_cast<int16_t>(top(ui) + 350)); }
+Rect halfButton(const Ui& ui, int i) {
+  const int16_t w = static_cast<int16_t>((contentW(ui) - 12) / 2);
+  return Rect{static_cast<int16_t>(kPad + i * (w + 12)), static_cast<int16_t>(top(ui) + 80), w, kButtonH};
+}
+Rect highlightsRect(const Ui& ui) { return wideButton(ui, static_cast<int16_t>(top(ui) + 296)); }
 Rect markDelete(const Ui& ui, int i) {
   const Rect r = markRow(ui, i);
   return Rect{static_cast<int16_t>(r.x + r.width - 46), r.y, 46, r.height};
@@ -109,7 +114,11 @@ void gotoTab(Ui& ui, const MenuState& st) {
 }
 
 void marksTab(Ui& ui, const MenuState& st) {
-  button(ui, wideButton(ui, static_cast<int16_t>(top(ui) + 80)), "+ Bookmark this page", true);
+  button(ui, halfButton(ui, 0), "+ Bookmark", true);
+  button(ui, halfButton(ui, 1), "Highlight text", true);
+  char hl[32];
+  snprintf(hl, sizeof(hl), "Highlights (%d)", st.highlightCount);
+  button(ui, highlightsRect(ui), hl, false);
   button(ui, finishedRect(ui), st.finished ? "Finished!  (tap to undo)" : "Mark book as finished",
          st.finished, true);
   const size_t n = st.marks != nullptr ? st.marks->size() : 0;
@@ -227,8 +236,16 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
       if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 228)), x, y)) tap.hit = MenuHit::Chapters;
       return tap;
     case MenuTab::Marks: {
-      if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 80)), x, y)) {
+      if (inside(halfButton(ui, 0), x, y)) {
         tap.hit = MenuHit::AddMark;
+        return tap;
+      }
+      if (inside(halfButton(ui, 1), x, y)) {
+        tap.hit = MenuHit::Highlight;
+        return tap;
+      }
+      if (inside(highlightsRect(ui), x, y)) {
+        tap.hit = MenuHit::Highlights;
         return tap;
       }
       if (inside(finishedRect(ui), x, y)) {

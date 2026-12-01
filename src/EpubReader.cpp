@@ -350,7 +350,10 @@ void EpubReader::render(Ui& ui) {
                             FrameFormat::Mono1Dithered, FrameRotation::Portrait};
     const BookStatus rs = PageRenderer::render(page, activeFonts(), source_, book_.zip(), scratch_, frame);
     if (rs != BookStatus::Ok) Serial.printf("[inkpop] page render: %s\n", bookStatusName(rs));
+    buildWords(page);
+    drawMarks(ui);
   } else {
+    words_.clear();
     Serial.printf("[inkpop] cannot read page %u\n", static_cast<unsigned>(page_));
   }
   // Page numbers count pages in the current chapter, so say so.
@@ -359,6 +362,205 @@ void EpubReader::render(Ui& ui) {
            static_cast<unsigned>(page_ + 1), static_cast<unsigned>(chapter_.pageCount()));
   ui.drawReaderStatusBar();
   drawBookFooter(ui, marginX(), title_.c_str(), pageInfo, percent());
+}
+
+// ------------------------------------------------------------- highlights
+
+namespace {
+uint32_t nextCp(const char* s, uint32_t len, uint32_t& i) {
+  const uint8_t c = static_cast<uint8_t>(s[i]);
+  uint32_t cp = c;
+  int extra = 0;
+  if (c >= 0xF0) {
+    cp = c & 0x07;
+    extra = 3;
+  } else if (c >= 0xE0) {
+    cp = c & 0x0F;
+    extra = 2;
+  } else if (c >= 0xC0) {
+    cp = c & 0x1F;
+    extra = 1;
+  }
+  ++i;
+  while (extra-- > 0 && i < len) cp = (cp << 6) | (static_cast<uint8_t>(s[i++]) & 0x3F);
+  return cp;
+}
+
+// Appends the letters and digits of `s` (lowercased) to `out`, dropping
+// spaces, punctuation and hyphens, so text compares the same however it was
+// split into lines. `word` is recorded for every letter added.
+void appendLetters(const char* s, uint32_t len, int word, String& out, std::vector<int16_t>* owner) {
+  for (uint32_t i = 0; i < len; ++i) {
+    const uint8_t c = static_cast<uint8_t>(s[i]);
+    // Soft hyphen (C2 AD) and Unicode hyphens (E2 80 90/91) don't count.
+    if (c == 0xC2 && i + 1 < len && static_cast<uint8_t>(s[i + 1]) == 0xAD) {
+      ++i;
+      continue;
+    }
+    if (c == 0xE2 && i + 2 < len && static_cast<uint8_t>(s[i + 1]) == 0x80 &&
+        (static_cast<uint8_t>(s[i + 2]) == 0x90 || static_cast<uint8_t>(s[i + 2]) == 0x91)) {
+      i += 2;
+      continue;
+    }
+    char add = 0;
+    if (c >= 'A' && c <= 'Z') add = static_cast<char>(c + 32);
+    else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 0x80) add = static_cast<char>(c);
+    if (add == 0) continue;
+    out += add;
+    if (owner != nullptr) owner->push_back(static_cast<int16_t>(word));
+  }
+}
+
+void invertPixel(Ui& ui, int16_t lx, int16_t ly) {
+  if (lx < 0 || ly < 0 || lx >= ui.width() || ly >= ui.height()) return;
+  const int16_t px = ly;
+  const int16_t py = static_cast<int16_t>(ui.panelHeight() - 1 - lx);
+  ui.framebuffer()[py * ui.panelWidthBytes() + px / 8] ^= static_cast<uint8_t>(0x80 >> (px % 8));
+}
+}  // namespace
+
+void EpubReader::buildWords(const Page& page) {
+  words_.clear();
+  pageText_ = "";
+  FontChain& fonts = activeFonts();
+  for (uint16_t r = 0; r < page.runCount; ++r) {
+    const PageTextRun& run = page.runs[r];
+    const int16_t asc = fonts.ascent(run.sizePx);
+    const int16_t top = static_cast<int16_t>(run.baselineY - asc);
+    const int16_t h = static_cast<int16_t>(run.sizePx + run.sizePx / 5);
+    int32_t penX = run.x;
+    uint32_t i = 0, prev = 0;
+    int32_t wordX = -1;
+    uint32_t wordByte = 0;
+    auto endWord = [&](uint32_t endByte) {
+      if (wordX < 0) return;
+      if (pageText_.length() > 0) pageText_ += ' ';
+      PageWord w;
+      w.x = static_cast<int16_t>(wordX);
+      w.top = top;
+      w.w = static_cast<int16_t>(penX - wordX);
+      w.h = h;
+      w.start = static_cast<uint16_t>(pageText_.length());
+      for (uint32_t k = wordByte; k < endByte; ++k) pageText_ += run.text[k];
+      w.len = static_cast<uint16_t>(endByte - wordByte);
+      words_.push_back(w);
+      wordX = -1;
+    };
+    while (i < run.len) {
+      const uint32_t at = i;
+      const uint32_t cp = nextCp(run.text, run.len, i);
+      if (prev != 0) penX += fonts.kerning(prev, cp, run.sizePx, run.styleFlags);
+      const bool space = cp == ' ' || cp == 0xA0 || cp == 0x2009 || cp == 0x200A;
+      if (space) {
+        endWord(at);
+      } else if (wordX < 0) {
+        wordX = penX;
+        wordByte = at;
+      }
+      penX += fonts.advance(cp, run.sizePx, run.styleFlags);
+      prev = cp;
+    }
+    endWord(run.len);
+  }
+}
+
+int EpubReader::wordAt(int16_t x, int16_t y) const {
+  // Nearest word on the touched line (fingers are wide).
+  int best = -1;
+  int bestDist = 40;
+  for (size_t i = 0; i < words_.size(); ++i) {
+    const PageWord& w = words_[i];
+    if (y < w.top - 6 || y > w.top + w.h + 6) continue;
+    const int d = x < w.x ? w.x - x : (x > w.x + w.w ? x - (w.x + w.w) : 0);
+    if (d < bestDist) {
+      bestDist = d;
+      best = static_cast<int>(i);
+    }
+  }
+  return best;
+}
+
+String EpubReader::wordsText(int first, int last) const {
+  String out;
+  if (first > last) std::swap(first, last);
+  for (int i = first; i <= last && i >= 0 && i < static_cast<int>(words_.size()); ++i) {
+    if (out.length() > 0) out += ' ';
+    for (uint16_t k = 0; k < words_[i].len; ++k) out += pageText_[words_[i].start + k];
+    if (out.length() >= kMaxHighlightChars) break;
+  }
+  return out;
+}
+
+void EpubReader::drawMarks(Ui& ui) {
+  auto underline = [&](int from, int to) {  // words [from, to]
+    for (int i = from; i <= to; ++i) {
+      const PageWord& w = words_[i];
+      int16_t x1 = static_cast<int16_t>(w.x + w.w);
+      // Join the underline to the next word on the same line.
+      if (i < to && words_[i + 1].top == w.top && words_[i + 1].x > x1) x1 = words_[i + 1].x;
+      const int16_t y = static_cast<int16_t>(w.top + w.h);
+      ui.fill(Rect{w.x, y, static_cast<int16_t>(x1 - w.x), 3}, Color::Black);
+    }
+  };
+  if (highlights_ != nullptr && !highlights_->empty() && !words_.empty()) {
+    // The page as one run of letters, with the word each letter belongs to.
+    String letters;
+    std::vector<int16_t> owner;
+    owner.reserve(pageText_.length());
+    for (size_t i = 0; i < words_.size(); ++i) {
+      appendLetters(pageText_.c_str() + words_[i].start, words_[i].len, static_cast<int>(i), letters, &owner);
+    }
+    const int n = static_cast<int>(letters.length());
+    const uint32_t pageChar = chapter_.charStart(page_);
+    constexpr int kMinPart = 12;  // letters needed to match a part of a highlight
+    for (const Highlight& h : *highlights_) {
+      if (h.pos.a != spine_) continue;
+      String hl;
+      appendLetters(h.text.c_str(), h.text.length(), 0, hl, nullptr);
+      const int m = static_cast<int>(hl.length());
+      if (m == 0) continue;
+      // The whole highlight on this page.
+      const int at = letters.indexOf(hl);
+      if (at >= 0) {
+        underline(owner[at], owner[at + m - 1]);
+        continue;
+      }
+      // Its start at the bottom of this page (it runs onto the next one).
+      bool done = false;
+      for (int len = (m - 1 < n ? m - 1 : n); len >= kMinPart && !done; --len) {
+        if (strncmp(letters.c_str() + n - len, hl.c_str(), len) == 0) {
+          underline(owner[n - len], owner[n - 1]);
+          done = true;
+        }
+      }
+      // Its end at the top of this page (it began on an earlier page).
+      if (done || h.pos.b >= pageChar) continue;
+      for (int len = (m - 1 < n ? m - 1 : n); len >= kMinPart; --len) {
+        if (strncmp(letters.c_str(), hl.c_str() + m - len, len) == 0) {
+          underline(owner[0], owner[len - 1]);
+          break;
+        }
+      }
+    }
+  }
+  if (selFirst_ >= 0 && !words_.empty()) {
+    int a = selFirst_, b = selLast_ < 0 ? selFirst_ : selLast_;
+    if (a > b) std::swap(a, b);
+    if (b >= static_cast<int>(words_.size())) b = static_cast<int>(words_.size()) - 1;
+    // One inverted bar per line, from the first to the last selected word on it.
+    int i = a;
+    while (i <= b) {
+      const PageWord& first = words_[i];
+      int j = i;
+      while (j + 1 <= b && words_[j + 1].top == first.top) ++j;
+      const int16_t x0 = static_cast<int16_t>(first.x - 2);
+      const int16_t x1 = static_cast<int16_t>(words_[j].x + words_[j].w + 2);
+      for (int16_t y = static_cast<int16_t>(first.top - 2); y < first.top + first.h; ++y) {
+        for (int16_t x = x0; x < x1; ++x) invertPixel(ui, x, y);
+      }
+      i = j + 1;
+    }
+  }
 }
 
 bool EpubReader::nextPage() {
