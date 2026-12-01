@@ -23,6 +23,8 @@
 #include "EpubReader.h"
 #include "HomeScreen.h"
 #include "Achievements.h"
+#include "Beam.h"
+#include "BeamScreen.h"
 #include "Highlights.h"
 #include "Origami.h"
 #include "PickScreen.h"
@@ -69,7 +71,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -204,8 +206,9 @@ void drawSleepScreen() {
 
 bool inFolderList() { return openFolder < 0; }
 
-// The folder list is skipped when everything is in a single folder.
-bool hasFolderList() { return library.folders().size() > 1; }
+// The folder list (with Continue, Pick a random book and Beam at the top)
+// is always there when a card is in.
+bool hasFolderList() { return library.cardOk(); }
 
 int& listSel() { return inFolderList() ? folderSel : bookSel; }
 
@@ -233,7 +236,9 @@ int& listTop() { return inFolderList() ? folderTop : bookTop; }
 int continueRows() { return inFolderList() && lastBookIndex >= 0 ? 1 : 0; }
 // Then a "Pick a random book" row.
 int pickRows() { return inFolderList() && !library.books().empty() ? 1 : 0; }
-int headRows() { return continueRows() + pickRows(); }
+// And "Beam books from your phone".
+int beamRows() { return inFolderList() && library.cardOk() ? 1 : 0; }
+int headRows() { return continueRows() + pickRows() + beamRows(); }
 // Filter buttons show inside a folder.
 bool listHasChips() { return !inFolderList(); }
 
@@ -251,8 +256,6 @@ void drawLibrary() {
 
   if (!library.cardOk()) {
     view = {"Library", nullptr, false, "", "No SD card found", nullptr};
-  } else if (library.folders().empty()) {
-    view = {"Library", nullptr, false, "", "No books yet. Copy .epub or .txt files to the SD card", nullptr};
   } else if (inFolderList()) {
     const auto& folders = library.folders();
     tags.reserve(folders.size());
@@ -261,9 +264,10 @@ void drawLibrary() {
     }
     if (continueRows() > 0) rows.push_back({library.books()[lastBookIndex].title.c_str(), "Continue"});
     if (pickRows() > 0) rows.push_back({"Pick a random book", "Surprise me"});
+    if (beamRows() > 0) rows.push_back({"Beam books from your phone", "Wi-Fi"});
     for (size_t i = 0; i < folders.size(); ++i) rows.push_back({folders[i].name.c_str(), tags[i].c_str()});
     snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
-    view = {"Library", subtitle, false, "Tap to open", nullptr, nullptr};
+    view = {"Library", subtitle, false, library.books().empty() ? "No books yet - tap Beam to send some" : "Tap to open", nullptr, nullptr};
   } else {
     const inkpop::Folder& f = library.folders()[openFolder];
     const std::vector<int> shown = shownBooks();
@@ -537,6 +541,66 @@ void changeSetting(int row, int option, int delta) {
   ui.present();
 }
 
+// ------------------------------------------------------------------- beam
+
+unsigned long beamDrawnAt = 0;
+uint32_t beamDrawnVersion = 0;
+
+// Redraws Beam's status line, at most about once a second (also called from
+// inside a file transfer).
+void beamChanged() {
+  if (screen != Screen::Beam) return;
+  if (millis() - beamDrawnAt < 1000 && inkpop::beam::status().current.length() > 0) return;
+  beamDrawnAt = millis();
+  beamDrawnVersion = inkpop::beam::status().version;
+  inkpop::drawBeamStatus(ui);
+  ui.present();
+}
+
+void showBeam() {
+  // Folders books can go to: the top of the card, every book folder, and "Pushed Books".
+  std::vector<String> folders;
+  folders.push_back("");
+  auto add = [&](const String& f) {
+    for (const String& x : folders) {
+      if (x.equalsIgnoreCase(f)) return;
+    }
+    folders.push_back(f);
+  };
+  add("Pushed Books");
+  for (const Book& b : library.books()) {
+    if (b.folder.length() > 0) add(b.folder);
+  }
+  screen = Screen::Beam;
+  ui.clear();
+  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(ui.width() - 2 * kPad), 30},
+          "Starting Wi-Fi...", inkpop::FontUi, TextAlign::Center);
+  ui.present();
+  inkpop::beam::setOnChange(beamChanged);
+  const bool ok = inkpop::beam::start(folders);
+  if (ok) setPrefFlag("usedBeam");
+  inkpop::drawBeamScreen(ui, ok);
+  beamDrawnVersion = inkpop::beam::status().version;
+  ui.present(true);
+}
+
+// Rescans the card (after Beam added books), keeping the current book.
+void rescanLibrary() {
+  const String last = lastBookIndex >= 0 ? library.books()[lastBookIndex].path : String("");
+  library.scan();
+  loadBookStatus();
+  lastBookIndex = last.length() > 0 ? findBook(last.c_str()) : -1;
+  openFolder = -1;
+  folderSel = folderTop = bookSel = bookTop = 0;
+}
+
+void closeBeam() {
+  const int received = inkpop::beam::status().received;
+  inkpop::beam::stop();
+  if (received > 0) rescanLibrary();
+  showLibrary(true);
+}
+
 // ------------------------------------------------------------ random pick
 
 // Chooses a random book, preferring ones you haven't finished and not the
@@ -585,8 +649,12 @@ void openSelected() {
       openBook(library.books()[lastBookIndex]);
       return;
     }
-    if (folderSel < headRows()) {  // "Pick a random book"
+    if (folderSel < continueRows() + pickRows()) {  // "Pick a random book"
       showPick(true);
+      return;
+    }
+    if (folderSel < headRows()) {  // "Beam books"
+      showBeam();
       return;
     }
     openFolder = folderSel - headRows();
@@ -1006,7 +1074,7 @@ void setup() {
   epub.setSettings(settings);
   library.scan();
   loadBookStatus();
-  openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
+  openFolder = -1;
   lastActivity = millis();
 
   // Start on the home screen with the book you were reading.
@@ -1207,7 +1275,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1417,6 +1485,16 @@ void loop() {
       }
       break;
     }
+
+    case Screen::Beam:
+      inkpop::beam::loop();
+      lastActivity = millis();  // don't fall asleep while Beam is open
+      if (home || power || (tapped && inkpop::beamDoneHit(ui, tap.x, tap.y))) {
+        closeBeam();
+      } else if (inkpop::beam::status().version != beamDrawnVersion) {
+        beamChanged();
+      }
+      break;
 
     case Screen::Pick: {
       inkpop::PickHit hit = inkpop::PickHit::None;

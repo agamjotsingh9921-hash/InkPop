@@ -28,6 +28,9 @@ Date fromDayNumber(uint32_t day);
 // "Dec 5", "10:52 AM"
 void formatDate(const Date& d, char* out, int cap);
 void formatTime(const Date& d, char* out, int cap);
+// Sets the clock from local time in seconds since 1 Jan 1970 (e.g. a phone's
+// time minus its time-zone offset). False if the clock chip can't be written.
+bool setFromUnix(int64_t localSeconds);
 // 24-hour clock (Settings).
 void set24Hour(bool on);
 

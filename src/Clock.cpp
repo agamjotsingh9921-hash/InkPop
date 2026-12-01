@@ -52,6 +52,30 @@ bool now(Date* out) {
 #endif
 }
 
+bool setFromUnix(int64_t localSeconds) {
+  if (localSeconds < 1704067200LL) return false;  // before 2024: not a real time
+  const int64_t days = localSeconds / 86400;
+  const int64_t secs = localSeconds % 86400;
+  const Date d = fromDayNumber(static_cast<uint32_t>(days - 10957));  // 10957 days from 1970 to 2000
+#if defined(ESP_PLATFORM)
+  if (!started) started = rtc.begin();
+  if (!started) return false;
+  freeink::Rtc::DateTime dt;
+  dt.year = d.year;
+  dt.month = d.month;
+  dt.day = d.day;
+  dt.hour = static_cast<uint8_t>(secs / 3600);
+  dt.minute = static_cast<uint8_t>((secs / 60) % 60);
+  dt.second = static_cast<uint8_t>(secs % 60);
+  dt.weekday = static_cast<uint8_t>((days + 4) % 7);  // 1 Jan 1970 was a Thursday
+  return rtc.set(dt);
+#else
+  (void)d;
+  (void)secs;
+  return true;
+#endif
+}
+
 uint32_t dayNumber(const Date& d) {
   uint32_t n = 0;
   for (uint16_t y = 2000; y < d.year; ++y) n += leap(y) ? 366 : 365;
