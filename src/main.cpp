@@ -60,8 +60,11 @@ bool shadeOpen = false;  // the light shade is drawn over the current screen
 // Bar being dragged in the light shade (None when no finger is on a bar).
 inkpop::ShadeHit dragging = inkpop::ShadeHit::None;
 int dragValue = -1;
-int selected = 0;
-int topRow = 0;
+// Library position: openFolder is -1 on the folder list, else an index into
+// library.folders(). Each level remembers its own selection and scroll.
+int openFolder = -1;
+int folderSel = 0, folderTop = 0;
+int bookSel = 0, bookTop = 0;
 String notice;  // message shown on the Notice screen
 
 void showImage(const uint8_t* image) {
@@ -83,9 +86,56 @@ void showImage(const uint8_t* image) {
 
 // ---------------------------------------------------------------- library
 
+bool inFolderList() { return openFolder < 0; }
+
+// The folder list is skipped when everything is in a single folder.
+bool hasFolderList() { return library.folders().size() > 1; }
+
+int& listSel() { return inFolderList() ? folderSel : bookSel; }
+int& listTop() { return inFolderList() ? folderTop : bookTop; }
+
+int listCount() {
+  if (inFolderList()) return static_cast<int>(library.folders().size());
+  return static_cast<int>(library.folders()[openFolder].books.size());
+}
+
+void drawLibrary() {
+  std::vector<inkpop::ListRow> rows;
+  inkpop::ListView view{};
+  char subtitle[24];
+  static std::vector<String> tags;  // keeps tag strings alive while drawing
+  tags.clear();
+
+  if (!library.cardOk()) {
+    view = {"Library", nullptr, false, "", "No SD card found"};
+  } else if (library.folders().empty()) {
+    view = {"Library", nullptr, false, "", "No books yet. Copy .epub or .txt files to the SD card"};
+  } else if (inFolderList()) {
+    const auto& folders = library.folders();
+    tags.reserve(folders.size());
+    for (const auto& f : folders) {
+      tags.push_back(String(static_cast<int>(f.books.size())) + (f.books.size() == 1 ? " book" : " books"));
+    }
+    for (size_t i = 0; i < folders.size(); ++i) rows.push_back({folders[i].name.c_str(), tags[i].c_str()});
+    snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
+    view = {"Library", subtitle, false, "Tap a folder to open", nullptr};
+  } else {
+    const inkpop::Folder& f = library.folders()[openFolder];
+    for (const int i : f.books) {
+      const Book& b = library.books()[i];
+      rows.push_back({b.title.c_str(), b.format == BookFormat::Txt ? "TXT" : "EPUB"});
+    }
+    snprintf(subtitle, sizeof(subtitle), f.books.size() == 1 ? "%u book" : "%u books",
+             static_cast<unsigned>(f.books.size()));
+    view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? "Home: folders   Swipe: scroll" : "Swipe: scroll",
+            nullptr};
+  }
+  inkpop::drawList(ui, view, rows, listSel(), listTop());
+}
+
 void showLibrary(bool full = false) {
   screen = Screen::Library;
-  inkpop::drawLibrary(ui, library, selected, topRow);
+  drawLibrary();
   ui.present(full);
 }
 
@@ -118,10 +168,7 @@ void showBusy(const char* message) {
   ui.present();
 }
 
-void openSelected() {
-  const auto& books = library.books();
-  if (selected < 0 || selected >= static_cast<int>(books.size())) return;
-  const Book& b = books[selected];
+void openBook(const Book& b) {
   readingEpub = b.format == BookFormat::Epub;
   const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy) : reader.open(b.path.c_str(), b.title);
   if (!ok) {
@@ -133,10 +180,44 @@ void openSelected() {
   ui.present(true);
 }
 
+// Opens the selected folder or book.
+void openSelected() {
+  const int n = listCount();
+  if (n == 0 || listSel() < 0 || listSel() >= n) return;
+  if (inFolderList()) {
+    openFolder = folderSel;
+    bookSel = 0;
+    bookTop = 0;
+    showLibrary();
+  } else {
+    openBook(library.books()[library.folders()[openFolder].books[bookSel]]);
+  }
+}
+
+void backToFolders() {
+  if (!hasFolderList() || inFolderList()) return;
+  openFolder = -1;
+  showLibrary();
+}
+
 void moveSelection(int delta) {
-  const int n = static_cast<int>(library.books().size());
+  const int n = listCount();
   if (n == 0) return;
-  selected = (selected + delta + n) % n;
+  listSel() = (listSel() + delta + n) % n;
+  showLibrary();
+}
+
+// Scrolls one screen up or down, moving the selection along.
+void scrollPage(int direction) {
+  const int n = listCount();
+  const int perPage = inkpop::libraryRowsPerPage(ui);
+  if (n <= perPage) return;
+  int top = listTop() + direction * perPage;
+  if (top > n - perPage) top = n - perPage;
+  if (top < 0) top = 0;
+  if (top == listTop()) return;
+  listTop() = top;
+  listSel() = top;
   showLibrary();
 }
 
@@ -147,7 +228,7 @@ void drawScreenUnderShade() {
   if (screen == Screen::Reader) {
     renderBook();
   } else {
-    inkpop::drawLibrary(ui, library, selected, topRow);
+    drawLibrary();
   }
 }
 
@@ -210,6 +291,7 @@ void setup() {
     return;
   }
   library.scan();
+  openFolder = library.folders().size() == 1 ? 0 : -1;  // one folder: go straight to its books
   showLibrary(true);
 }
 
@@ -307,10 +389,18 @@ void loop() {
         moveSelection(+1);
       } else if (power || input.wasPressed(InputManager::BTN_CONFIRM)) {
         openSelected();
+      } else if (home) {
+        backToFolders();
+      } else if (swiped && swipeEnd.y < swipeStart.y - 60) {
+        scrollPage(+1);  // swipe up: further down the list
+      } else if (swiped && swipeEnd.y > swipeStart.y + 60) {
+        scrollPage(-1);  // swipe down: back up the list
+      } else if (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW) {
+        backToFolders();  // tap "< Folder name"
       } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
-        const int idx = topRow + (tap.y - kLibraryHeaderH) / kLibraryRowH;
-        if (idx < static_cast<int>(library.books().size())) {
-          selected = idx;
+        const int idx = listTop() + (tap.y - kLibraryHeaderH) / kLibraryRowH;
+        if (idx < listCount()) {
+          listSel() = idx;
           openSelected();
         }
       }

@@ -3,6 +3,8 @@
 #include <SDCardManager.h>
 
 #include <algorithm>
+#include <cctype>
+#include <string>
 
 namespace inkpop {
 namespace {
@@ -17,10 +19,56 @@ bool skipFolder(const char* name) {
          strcasecmp(name, "LOST.DIR") == 0;
 }
 
+int hexValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
 }  // namespace
+
+String Library::prettyTitle(const char* fileName, size_t extLen) {
+  const size_t len = strlen(fileName) - extLen;
+  std::string out;
+  out.reserve(len);
+  for (size_t i = 0; i < len; ++i) {
+    const char c = fileName[i];
+    if (c == '%' && i + 2 < len && hexValue(fileName[i + 1]) >= 0 && hexValue(fileName[i + 2]) >= 0) {
+      out += static_cast<char>(hexValue(fileName[i + 1]) * 16 + hexValue(fileName[i + 2]));  // "%20" -> " "
+      i += 2;
+    } else {
+      out += c == '_' ? ' ' : c;
+    }
+  }
+  // Drop a leading catalogue number such as "001 " (from "001_").
+  size_t start = 0;
+  while (start < out.size() && isdigit(static_cast<unsigned char>(out[start]))) ++start;
+  if (start > 0 && start < out.size() && out[start] == ' ') {
+    out.erase(0, start + 1);
+  }
+  // Collapse repeated spaces and trim.
+  std::string clean;
+  for (const char c : out) {
+    if (c == ' ' && (clean.empty() || clean.back() == ' ')) continue;
+    clean += c;
+  }
+  while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+  // All-lowercase names ("the time machine") get each word capitalized.
+  const bool hasUpper = std::any_of(clean.begin(), clean.end(), [](char c) { return isupper(static_cast<unsigned char>(c)); });
+  if (!hasUpper) {
+    bool startOfWord = true;
+    for (char& c : clean) {
+      if (startOfWord && islower(static_cast<unsigned char>(c))) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+      startOfWord = c == ' ';
+    }
+  }
+  return clean.empty() ? String(fileName) : String(clean.c_str());
+}
 
 bool Library::scan() {
   books_.clear();
+  folders_.clear();
   if (!mounted_) {
     mounted_ = SdMan.begin();
     Serial.printf("[inkpop] SD card %s\n", mounted_ ? "mounted" : "failed");
@@ -29,14 +77,14 @@ bool Library::scan() {
   if (!mounted_) return false;
 
   books_.reserve(64);
-  scanFolder("/", 0);
-  std::sort(books_.begin(), books_.end(),
-            [](const Book& a, const Book& b) { return strcasecmp(a.title.c_str(), b.title.c_str()) < 0; });
-  Serial.printf("[inkpop] found %u books\n", static_cast<unsigned>(books_.size()));
+  scanFolder("/", "", 0);
+  buildFolders();
+  Serial.printf("[inkpop] found %u books in %u folders\n", static_cast<unsigned>(books_.size()),
+                static_cast<unsigned>(folders_.size()));
   return true;
 }
 
-void Library::scanFolder(const char* path, int depth) {
+void Library::scanFolder(const char* path, const char* topFolder, int depth) {
   FsFile dir = SdMan.open(path);
   if (!dir || !dir.isDir()) {
     Serial.printf("[inkpop] cannot open folder %s\n", path);
@@ -55,7 +103,8 @@ void Library::scanFolder(const char* path, int depth) {
     full += name;
 
     if (isDir) {
-      if (depth < 1 && !skipFolder(name)) scanFolder(full.c_str(), depth + 1);
+      // Books in deeper folders are grouped under their top-level folder.
+      if (depth < 1 && !skipFolder(name)) scanFolder(full.c_str(), depth == 0 ? name : topFolder, depth + 1);
       continue;
     }
     if (name[0] == '.') continue;  // macOS "._" files and other hidden files
@@ -71,11 +120,34 @@ void Library::scanFolder(const char* path, int depth) {
     } else {
       continue;
     }
-    String title = String(name);
-    title.remove(title.length() - extLen);
-    books_.push_back(Book{full, title, format});
+    books_.push_back(Book{full, prettyTitle(name, extLen), String(topFolder), format});
   }
   dir.close();
+}
+
+void Library::buildFolders() {
+  for (int i = 0; i < static_cast<int>(books_.size()); ++i) {
+    const String& f = books_[i].folder;
+    auto it = std::find_if(folders_.begin(), folders_.end(), [&](const Folder& x) { return x.name == f; });
+    if (it == folders_.end()) {
+      folders_.push_back(Folder{f, {}});
+      it = folders_.end() - 1;
+    }
+    it->books.push_back(i);
+  }
+  for (Folder& f : folders_) {
+    // Keep a numbered collection (001_, 002_...) in file order; sort the rest by title.
+    std::sort(f.books.begin(), f.books.end(), [&](int a, int b) {
+      return strcasecmp(books_[a].path.c_str(), books_[b].path.c_str()) < 0;
+    });
+    if (f.name.length() == 0) f.name = "On the SD card";
+  }
+  // Folders alphabetically, loose books on the card root last.
+  std::sort(folders_.begin(), folders_.end(), [](const Folder& a, const Folder& b) {
+    const bool aRoot = a.name == "On the SD card", bRoot = b.name == "On the SD card";
+    if (aRoot != bRoot) return bRoot;
+    return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
+  });
 }
 
 }  // namespace inkpop
