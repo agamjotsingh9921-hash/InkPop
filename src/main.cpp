@@ -16,13 +16,17 @@
 #include <EInkDisplay.h>
 #include <InputManager.h>
 #include <PowerManager.h>
+#include <Preferences.h>
 #include <XteinkDetect.h>
 
+#include "Clock.h"
 #include "EpubReader.h"
 #include "HomeScreen.h"
 #include "Library.h"
 #include "Light.h"
+#include "ReaderMenu.h"
 #include "ReadingSettings.h"
+#include "ReadingStats.h"
 #include "LibraryScreen.h"
 #include "TxtReader.h"
 #include "Ui.h"
@@ -59,16 +63,20 @@ inkpop::EpubReader epub;
 bool readingEpub = false;  // which reader the Reader screen shows
 inkpop::Light light;
 BatteryMonitor battery;
+inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
-// The reading shade (slides up from the bottom while reading). Changes go to
-// `draft` and are applied when it closes, since applying means re-preparing.
+bool darkMode = false;   // white text on black, saved across sleep
+// The reader menu (slides up from the bottom while reading). Look changes go
+// to menu.draft and are applied when it closes, since applying re-prepares.
 inkpop::ReadingSettings settings;
-inkpop::ReadingSettings draft;
-bool readingShadeOpen = false;
-inkpop::ReadingHit readingDrag = inkpop::ReadingHit::None;
+inkpop::MenuState menu;
+bool menuOpen = false;
+inkpop::MenuHit menuDrag = inkpop::MenuHit::None;
+std::vector<inkpop::Bookmark> marks;  // bookmarks of the open book
+int chapterSel = 0, chapterTop = 0;   // chapter list position
 // Bar being dragged in the light shade (None when no finger is on a bar).
 inkpop::ShadeHit dragging = inkpop::ShadeHit::None;
 int dragValue = -1;
@@ -92,6 +100,7 @@ void showImage(const uint8_t* image) {
 void saveReadingPosition() {
   if (currentBook.length() == 0) return;
   inkpop::savePosition(currentBook.c_str(), readingEpub ? epub.position() : reader.position());
+  tracker.save();
   // Title, author and progress for the home screen.
   inkpop::BookCard card;
   card.title = readingEpub ? epub.title() : (lastBookIndex >= 0 ? library.books()[lastBookIndex].title : String(""));
@@ -100,15 +109,36 @@ void saveReadingPosition() {
   inkpop::saveBookCard(currentBook.c_str(), card);
 }
 
+// Sleep screen: your own /sleep.bmp, else the cover of the book you're
+// reading, else InkPop's sleep image. A small label says it's asleep.
+void drawSleepScreen() {
+  ui.clear();
+  bool drawn = inkpop::drawSleepPicture(ui);
+  if (!drawn && lastBookIndex >= 0) drawn = inkpop::drawThumbFullScreen(ui, library.books()[lastBookIndex].path.c_str());
+  if (!drawn) {
+    showImage(kSleepScreen);
+    return;
+  }
+  const int16_t w = ui.width();
+  const Rect pill{static_cast<int16_t>(w / 2 - 110), static_cast<int16_t>(ui.height() - 64), 220, 40};
+  ui.canvas().fill(pill, inkpop::Paint::solid(Color::White), 20);
+  ui.canvas().stroke(pill, inkpop::Paint::solid(Color::Black), 2, 20);
+  ui.text(Rect{pill.x, static_cast<int16_t>(pill.y + (pill.height - ui.lineHeight(inkpop::FontSmall)) / 2), pill.width,
+               ui.lineHeight(inkpop::FontSmall)},
+          "Sleeping  \xC2\xB7  press Power", inkpop::FontSmall, TextAlign::Center);
+  display.displayBuffer(EInkDisplay::FULL_REFRESH);
+}
+
 [[noreturn]] void goToSleep() {
   Serial.println("[inkpop] going to sleep");
   saveReadingPosition();
+  tracker.stop();
   // Remember whether a book was open, so waking up goes straight back to it.
   if (currentBook.length() > 0) inkpop::saveLastBook(currentBook.c_str(), screen == Screen::Reader);
   reader.close();
   epub.close();
   light.prepareForSleep();
-  showImage(kSleepScreen);
+  drawSleepScreen();
   display.deepSleep();
   input.prepareForDeepSleep();
   freeink::PowerManager::waitForPowerButtonRelease();
@@ -164,12 +194,6 @@ void drawLibrary() {
              static_cast<unsigned>(f.books.size()));
     view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? "Home: folders   Swipe: scroll" : "Swipe: scroll",
             nullptr, nullptr};
-  }
-  char batteryText[8];
-  uint16_t pct = 0;
-  if (battery.readPercentageChecked(pct)) {
-    snprintf(batteryText, sizeof(batteryText), "%u%%", pct);
-    view.corner = batteryText;
   }
   inkpop::drawList(ui, view, rows, listSel(), listTop());
 }
@@ -238,15 +262,32 @@ const char* batteryText() {
 
 bool hasCurrentBook() { return lastBookIndex >= 0; }
 
-void drawHome() {
+inkpop::HomeView homeView() {
   inkpop::HomeView view{};
-  view.battery = batteryText();
   if (hasCurrentBook()) {
     const Book& b = library.books()[lastBookIndex];
     view.bookPath = b.path.c_str();
     if (!inkpop::loadBookCard(b.path.c_str(), &view.card)) view.card.title = b.title;
+    inkpop::loadBookStats(b.path.c_str(), &view.stats);
   }
-  inkpop::drawHome(ui, view);
+  inkpop::GlobalStats g;
+  if (inkpop::loadGlobalStats(&g)) {
+    // The streak still counts if the last reading day was today or yesterday.
+    inkpop::Date now;
+    const uint32_t today = inkpop::clock::now(&now) ? inkpop::clock::dayNumber(now) + 1 : 0;
+    view.streak = today != 0 && g.lastDay + 1 >= today ? g.streak : 0;
+  }
+  return view;
+}
+
+void drawHome() { inkpop::drawHome(ui, homeView()); }
+
+void showStats() {
+  screen = Screen::Stats;
+  inkpop::GlobalStats g;
+  inkpop::loadGlobalStats(&g);
+  inkpop::drawStatsPage(ui, g, homeView());
+  ui.present();
 }
 
 void showHome(bool full = false) {
@@ -283,6 +324,7 @@ void openBook(const Book& b) {
   currentBook = b.path;
   lastBookIndex = findBook(b.path.c_str());
   pageTurns = 0;
+  tracker.start(b.path.c_str());
   inkpop::saveLastBook(b.path.c_str(), true);
   // The first time a book opens, keep a small copy of its cover for the home
   // screen (TXT books get a plain title cover drawn on the fly instead).
@@ -351,64 +393,140 @@ void drawScreenUnderShade() {
   }
 }
 
+bool shadeShowsBook() { return screen == Screen::Reader && (epub.isOpen() || reader.isOpen()); }
+
 void showShade() {
   shadeOpen = true;
   drawScreenUnderShade();
-  inkpop::drawLightShade(ui, light);
-  ui.present();
-}
-
-void showReadingShade() {
-  readingShadeOpen = true;
-  drawScreenUnderShade();
-  inkpop::drawReadingShade(ui, draft);
-  ui.present();
-}
-
-void closeReadingShade() {
-  readingShadeOpen = false;
-  readingDrag = inkpop::ReadingHit::None;
-  if (draft == settings) {
-    drawScreenUnderShade();
-    ui.present();
-    return;
+  inkpop::ShadeInfo info;
+  info.reading = shadeShowsBook();
+  info.dark = darkMode;
+  char pageLine[80];
+  String title;
+  if (info.reading) {
+    if (readingEpub) {
+      title = epub.title();
+      info.chapter = epub.chapterTitle();
+      if (epub.onCover()) {
+        snprintf(pageLine, sizeof(pageLine), "Cover");
+      } else {
+        snprintf(pageLine, sizeof(pageLine), "Page %u of %u in this chapter  \xC2\xB7  book %d%%",
+                 static_cast<unsigned>(epub.chapterPage() + 1), static_cast<unsigned>(epub.chapterPages()),
+                 epub.percent());
+      }
+    } else {
+      title = lastBookIndex >= 0 ? library.books()[lastBookIndex].title : String("");
+      snprintf(pageLine, sizeof(pageLine), "%d%% read", reader.percent());
+    }
+    info.title = title.c_str();
+    info.pageLine = pageLine;
   }
-  settings = draft;
-  settings.save();
-  epub.setSettings(settings);
-  // Reopen the book with the new look, on the same sentence.
-  if (screen == Screen::Reader && readingEpub && epub.isOpen()) {
-    const inkpop::ReadingPosition pos = epub.position();
-    const int idx = lastBookIndex;
-    epub.close();
-    if (idx >= 0) {
-      const Book& b = library.books()[idx];
-      if (epub.open(b.path.c_str(), b.title, showBusy, &pos)) {
-        renderBook();
-        ui.present(true);
-        return;
+  inkpop::drawLightShade(ui, light, info);
+  ui.present();
+}
+
+void setDarkMode(bool on) {
+  darkMode = on;
+  display.setInverted(on);
+  Preferences prefs;
+  if (prefs.begin("inkpop", false)) {
+    prefs.putBool("dark", on);
+    prefs.end();
+  }
+}
+
+void showMenu() {
+  menuOpen = true;
+  drawScreenUnderShade();
+  inkpop::drawReaderMenu(ui, menu);
+  ui.present();
+}
+
+void openMenu() {
+  menu.draft = settings;
+  menu.gotoPercent = epub.percent();
+  menu.chapter = epub.chapterTitle();
+  menu.chapterCount = epub.tocCount();
+  marks = inkpop::loadBookmarks(currentBook.c_str());
+  menu.marks = &marks;
+  showMenu();
+}
+
+// Closes the menu. Applies changed look settings by re-preparing the book at
+// the same sentence. Returns false if the book couldn't be reopened.
+bool closeMenu(bool redraw = true) {
+  menuOpen = false;
+  menuDrag = inkpop::MenuHit::None;
+  if (menu.draft != settings) {
+    settings = menu.draft;
+    settings.save();
+    epub.setSettings(settings);
+    if (screen == Screen::Reader && readingEpub && epub.isOpen() && lastBookIndex >= 0) {
+      const inkpop::ReadingPosition pos = epub.position();
+      const Book& b = library.books()[lastBookIndex];
+      epub.close();
+      if (!epub.open(b.path.c_str(), b.title, showBusy, &pos)) {
+        showNotice("Couldn't reopen the book");
+        return false;
       }
     }
-    showNotice("Couldn't reopen the book");
-    return;
   }
-  drawScreenUnderShade();
-  ui.present();
+  if (redraw) {
+    drawScreenUnderShade();
+    ui.present(true);
+  }
+  return true;
 }
 
-// Applies a tap or drag on the reading shade to the draft settings.
-void applyReadingHit(inkpop::ReadingHit hit, int value) {
-  using inkpop::ReadingHit;
-  switch (hit) {
-    case ReadingHit::TextSize: draft.textSize = static_cast<uint8_t>(value); break;
-    case ReadingHit::Margins: draft.margins = static_cast<uint8_t>(value); break;
-    case ReadingHit::LineSpacing: draft.lineSpacing = static_cast<uint8_t>(value); break;
-    case ReadingHit::Serif: draft.sans = false; break;
-    case ReadingHit::Sans: draft.sans = true; break;
-    case ReadingHit::Justify: draft.justify = true; break;
-    case ReadingHit::Left: draft.justify = false; break;
+// Applies a tap or drag on the menu's controls to the menu state.
+void applyMenuHit(const inkpop::MenuTap& t) {
+  using inkpop::MenuHit;
+  auto v = static_cast<uint8_t>(t.value);
+  switch (t.hit) {
+    case MenuHit::Tab: menu.tab = static_cast<inkpop::MenuTab>(t.index); break;
+    case MenuHit::TextSize: menu.draft.textSize = v; break;
+    case MenuHit::LineSpacing: menu.draft.lineSpacing = v; break;
+    case MenuHit::Margins: menu.draft.margins = v; break;
+    case MenuHit::ParagraphSpacing: menu.draft.paragraphSpacing = v; break;
+    case MenuHit::GotoPercent: menu.gotoPercent = t.value; break;
+    case MenuHit::Serif: menu.draft.sans = false; break;
+    case MenuHit::Sans: menu.draft.sans = true; break;
+    case MenuHit::Justify: menu.draft.justify = true; break;
+    case MenuHit::Left: menu.draft.justify = false; break;
+    case MenuHit::ResetLayout: menu.draft.resetLayout(); break;
     default: break;
   }
+}
+
+// Shows the book page after a jump (Go to, chapter, bookmark).
+void showPageAfterJump(bool ok) {
+  screen = Screen::Reader;
+  if (!ok) Serial.println("[inkpop] jump failed");
+  saveReadingPosition();
+  renderBook();
+  ui.present(true);
+}
+
+// ------------------------------------------------------------- chapters
+
+void showChapters() {
+  screen = Screen::Chapters;
+  static std::vector<String> labels;
+  labels.clear();
+  std::vector<inkpop::ListRow> rows;
+  const size_t n = epub.tocCount();
+  labels.reserve(n);
+  rows.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    String l;
+    for (uint8_t d = 0; d < epub.tocDepth(i) && d < 3; ++d) l += "    ";  // indent sub-chapters
+    l += epub.tocTitle(i);
+    labels.push_back(l);
+  }
+  for (size_t i = 0; i < n; ++i) rows.push_back({labels[i].c_str(), nullptr});
+  inkpop::ListView view{"Chapters", nullptr, true, "Tap a chapter   Home: back", "This book has no chapter list", nullptr};
+  inkpop::drawList(ui, view, rows, chapterSel, chapterTop);
+  ui.present();
 }
 
 void closeShade() {
@@ -427,6 +545,7 @@ void turnPage(bool forward) {
     moved = forward ? reader.nextPage() : reader.prevPage();
   }
   if (!moved) return;
+  tracker.pageTurned();
   if (++pageTurns % kSaveEveryPages == 0) saveReadingPosition();
   renderBook();
   ui.present();
@@ -434,6 +553,7 @@ void turnPage(bool forward) {
 
 void closeBook() {
   saveReadingPosition();
+  tracker.stop();
   inkpop::saveLastBook(currentBook.c_str(), false);
   currentBook = "";
   reader.close();
@@ -466,6 +586,16 @@ void setup() {
     Serial.println("[inkpop] no framebuffer");
     return;
   }
+  inkpop::clock::begin();
+  {
+    Preferences prefs;
+    if (prefs.begin("inkpop", true)) {
+      darkMode = prefs.getBool("dark", false);
+      prefs.end();
+    }
+    display.setInverted(darkMode);
+  }
+  inkpop::Ui::setBatteryText(batteryText);
   settings.load();
   epub.setSettings(settings);
   library.scan();
@@ -500,38 +630,75 @@ void loop() {
   const freeink::ui::Point swipeStart = swiped ? ui.touchToCanvas(sx, sy) : freeink::ui::Point{};
   const freeink::ui::Point swipeEnd = swiped ? ui.touchToCanvas(ex, ey) : freeink::ui::Point{};
 
-  // The reading shade (bottom) takes input first while it's open.
-  if (readingShadeOpen) {
-    using inkpop::ReadingHit;
+  // The reader menu (bottom) takes input first while it's open.
+  if (menuOpen) {
+    using inkpop::MenuHit;
     float px = 0, py = 0;
     if (input.wasTouchPressedAt(px, py)) {
       const freeink::ui::Point p = ui.touchToCanvas(px, py);
-      const inkpop::ReadingTap hit = inkpop::readingShadeHit(ui, p.x, p.y);
-      if (hit.hit == ReadingHit::TextSize || hit.hit == ReadingHit::Margins || hit.hit == ReadingHit::LineSpacing) {
-        readingDrag = hit.hit;
-        applyReadingHit(hit.hit, hit.value);
+      const inkpop::MenuTap hit = inkpop::readerMenuHit(ui, menu, p.x, p.y);
+      if (inkpop::isMenuSlider(hit.hit)) {
+        menuDrag = hit.hit;
+        applyMenuHit(hit);
       }
     }
-    if (readingDrag != ReadingHit::None) {
+    if (menuDrag != MenuHit::None) {
       float hx = 0, hy = 0;
       if (input.isTouchHeldAt(hx, hy)) {
-        applyReadingHit(readingDrag, inkpop::readingSliderValue(ui, ui.touchToCanvas(hx, hy).x));
+        inkpop::MenuTap t;
+        t.hit = menuDrag;
+        t.value = inkpop::menuSliderValue(ui, menuDrag, ui.touchToCanvas(hx, hy).x);
+        applyMenuHit(t);
       } else {
-        readingDrag = ReadingHit::None;  // finger lifted: show the new value
-        showReadingShade();
+        menuDrag = MenuHit::None;  // finger lifted: show the new value
+        showMenu();
       }
       delay(10);
       return;
     }
     if (power || home || (swiped && swipeEnd.y > swipeStart.y + 40)) {
-      closeReadingShade();
+      closeMenu();
     } else if (tapped) {
-      const inkpop::ReadingTap hit = inkpop::readingShadeHit(ui, tap.x, tap.y);
-      if (hit.hit == ReadingHit::Done || hit.hit == ReadingHit::Outside) {
-        closeReadingShade();
-      } else if (hit.hit != ReadingHit::None) {
-        applyReadingHit(hit.hit, hit.value);
-        showReadingShade();
+      const inkpop::MenuTap hit = inkpop::readerMenuHit(ui, menu, tap.x, tap.y);
+      switch (hit.hit) {
+        case MenuHit::None: break;
+        case MenuHit::Done:
+        case MenuHit::Outside: closeMenu(); break;
+        case MenuHit::Go:
+          if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
+          break;
+        case MenuHit::Chapters:
+          if (closeMenu(false)) {
+            chapterSel = epub.currentToc() > 0 ? epub.currentToc() : 0;
+            showChapters();
+          }
+          break;
+        case MenuHit::AddMark: {
+          inkpop::Bookmark m;
+          m.pos = epub.position();
+          m.percent = epub.percent();
+          if (marks.size() >= inkpop::kMaxBookmarks) marks.erase(marks.begin());
+          marks.push_back(m);
+          inkpop::saveBookmarks(currentBook.c_str(), marks);
+          showMenu();
+          break;
+        }
+        case MenuHit::Mark:
+          if (hit.index >= 0 && hit.index < static_cast<int>(marks.size()) && closeMenu(false)) {
+            showPageAfterJump(epub.jumpTo(marks[hit.index].pos));
+          }
+          break;
+        case MenuHit::DeleteMark:
+          if (hit.index >= 0 && hit.index < static_cast<int>(marks.size())) {
+            marks.erase(marks.begin() + hit.index);
+            inkpop::saveBookmarks(currentBook.c_str(), marks);
+            showMenu();
+          }
+          break;
+        default:
+          applyMenuHit(hit);
+          showMenu();
+          break;
       }
     }
     delay(10);
@@ -545,7 +712,7 @@ void loop() {
     float px = 0, py = 0;
     if (input.wasTouchPressedAt(px, py)) {
       const freeink::ui::Point p = ui.touchToCanvas(px, py);
-      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, p.x, p.y);
+      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, shadeShowsBook(), p.x, p.y);
       if (hit.hit == inkpop::ShadeHit::Brightness || hit.hit == inkpop::ShadeHit::Warmth) {
         dragging = hit.hit;
         dragValue = hit.value;  // a quick tap may lift before the next check
@@ -587,9 +754,18 @@ void loop() {
       light.changeBrightness(+10);
       showShade();
     } else if (tapped) {
-      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, tap.x, tap.y);
+      const inkpop::ShadeTap hit = inkpop::lightShadeHit(ui, shadeShowsBook(), tap.x, tap.y);
       switch (hit.hit) {
         case inkpop::ShadeHit::None: break;
+        case inkpop::ShadeHit::DarkMode: setDarkMode(!darkMode); showShade(); break;
+        case inkpop::ShadeHit::Home:
+          shadeOpen = false;
+          if (screen == Screen::Reader) {
+            closeBook();  // saves the page and shows the home screen
+          } else {
+            showHome();
+          }
+          break;
         case inkpop::ShadeHit::Outside: closeShade(); break;
         case inkpop::ShadeHit::Toggle: light.toggle(); showShade(); break;
         case inkpop::ShadeHit::Brightness: light.setBrightness(hit.value); showShade(); break;
@@ -600,12 +776,11 @@ void loop() {
     return;
   }
   if (swiped && screen == Screen::Reader && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
-    draft = settings;
-    showReadingShade();
+    openMenu();
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -659,6 +834,36 @@ void loop() {
         openBook(library.books()[lastBookIndex]);
       } else if (hit == inkpop::HomeHit::Library) {
         showLibrary();
+      } else if (hit == inkpop::HomeHit::Stats) {
+        showStats();
+      }
+      break;
+    }
+
+    case Screen::Stats:
+      if (home || power || left || right || tapped) showHome();
+      break;
+
+    case Screen::Chapters: {
+      const int n = static_cast<int>(epub.tocCount());
+      const int perPage = inkpop::libraryRowsPerPage(ui);
+      if (home || power || (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW)) {
+        screen = Screen::Reader;
+        renderBook();
+        ui.present(true);
+      } else if (n > 0 && (left || right)) {
+        chapterSel = (chapterSel + (right ? 1 : -1) + n) % n;
+        showChapters();
+      } else if (swiped && n > perPage && (swipeEnd.y < swipeStart.y - 60 || swipeEnd.y > swipeStart.y + 60)) {
+        const int dir = swipeEnd.y < swipeStart.y ? 1 : -1;
+        int top = chapterTop + dir * perPage;
+        top = top > n - perPage ? n - perPage : (top < 0 ? 0 : top);
+        chapterTop = top;
+        chapterSel = top;
+        showChapters();
+      } else if (tapped && tap.y >= kLibraryHeaderH && tap.y < ui.height() - kLibraryFooterH) {
+        const int idx = chapterTop + (tap.y - kLibraryHeaderH) / kLibraryRowH;
+        if (idx < n) showPageAfterJump(epub.jumpToToc(static_cast<size_t>(idx)));
       }
       break;
     }

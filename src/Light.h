@@ -35,20 +35,29 @@ class Light {
   uint8_t warmth_ = 50;
 };
 
-// The light shade covers the top of the screen; everything below stays visible.
-constexpr int16_t kLightShadeH = 290;
+// The quick panel (pulled down from the top): book info while reading, the
+// front light, and quick buttons. Everything below it stays visible.
+struct ShadeInfo {
+  bool reading = false;      // show the book rows
+  const char* title = "";
+  const char* chapter = "";
+  const char* pageLine = "";  // e.g. "Ch. 3 . page 5 of 176 . book 38%"
+  bool dark = false;          // dark mode is on
+};
+
+int16_t lightShadeHeight(bool reading);
 
 // A swipe that starts near the top edge and moves down opens the shade.
 bool isPullDown(int16_t startY, int16_t endY, int16_t screenH);
 
-void drawLightShade(Ui& ui, const Light& light);
+void drawLightShade(Ui& ui, const Light& light, const ShadeInfo& info);
 
-enum class ShadeHit : uint8_t { None, Toggle, Brightness, Warmth, Outside };
+enum class ShadeHit : uint8_t { None, Toggle, Brightness, Warmth, DarkMode, Home, Outside };
 struct ShadeTap {
   ShadeHit hit = ShadeHit::None;
   int value = 0;  // percent for Brightness / Warmth
 };
-ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y);
+ShadeTap lightShadeHit(const Ui& ui, bool reading, int16_t x, int16_t y);
 
 // Percent for a finger at `x` on the Brightness or Warmth bar (for dragging;
 // the finger may wander off the bar vertically).

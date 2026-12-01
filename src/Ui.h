@@ -49,6 +49,12 @@ class Ui {
   // full refresh to clear e-ink ghosting.
   void present(bool forceFull = false);
 
+  // The status bar across the top: date, time and battery. The battery text
+  // comes from a function the app provides (nullptr = hide it).
+  using BatteryTextFn = const char* (*)();
+  static void setBatteryText(BatteryTextFn fn) { batteryText_ = fn; }
+  void drawStatusBar(bool inverted = false);
+
   // A ring that fills clockwise from the top as `percent` goes 0..100.
   void progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent);
 
@@ -57,10 +63,14 @@ class Ui {
 
  private:
   static constexpr uint8_t kFullRefreshEvery = 10;
+  static inline BatteryTextFn batteryText_ = nullptr;
   EInkDisplay& display_;
   freeink::ui::DisplayTarget* canvas_ = nullptr;
   uint8_t fastRefreshes_ = 0;
 };
+
+// Height of the status bar at the top of every screen.
+constexpr int16_t kStatusBarH = 26;
 
 // The footer under a book page: title on the left; page info, percent and a
 // progress ring on the right.

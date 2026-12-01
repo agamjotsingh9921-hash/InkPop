@@ -10,24 +10,26 @@ int libraryRowsPerPage(const Ui& ui) { return (ui.height() - kLibraryHeaderH - k
 
 void drawList(Ui& ui, const ListView& view, const std::vector<ListRow>& rows, int selected, int& topRow) {
   ui.clear();
+  ui.drawStatusBar();
   const int16_t w = ui.width();
   const int n = static_cast<int>(rows.size());
+  constexpr int16_t kTitleY = kStatusBarH + 22;
   const int perPage = libraryRowsPerPage(ui);
 
   // Header: optional back arrow, title, subtitle.
   int16_t x = kPad;
   if (view.backArrow) {
-    ui.text(Rect{x, 24, 30, ui.lineHeight(FontTitle)}, "<", FontTitle);
+    ui.text(Rect{x, kTitleY, 30, ui.lineHeight(FontTitle)}, "<", FontTitle);
     x = static_cast<int16_t>(x + 30);
   }
-  ui.text(Rect{x, 24, static_cast<int16_t>(w - x - kPad), ui.lineHeight(FontTitle)}, view.title, FontTitle);
+  ui.text(Rect{x, kTitleY, static_cast<int16_t>(w - x - kPad), ui.lineHeight(FontTitle)}, view.title, FontTitle);
   const int16_t titleW = ui.textWidth(FontTitle, view.title);
   if (view.corner != nullptr) {
-    ui.text(Rect{kPad, 36, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.corner, FontSmall,
+    ui.text(Rect{kPad, static_cast<int16_t>(kTitleY + 12), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.corner, FontSmall,
             TextAlign::Right);
   }
   if (view.subtitle != nullptr && x + titleW + 14 < w - kPad - 60) {
-    ui.text(Rect{static_cast<int16_t>(x + titleW + 14), 36, static_cast<int16_t>(w - kPad - (x + titleW + 14)),
+    ui.text(Rect{static_cast<int16_t>(x + titleW + 14), static_cast<int16_t>(kTitleY + 12), static_cast<int16_t>(w - kPad - (x + titleW + 14)),
                  ui.lineHeight(FontSmall)},
             view.subtitle, FontSmall);
   }

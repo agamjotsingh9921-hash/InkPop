@@ -48,6 +48,19 @@ class EpubReader {
   int percent() const;  // rough progress through the whole book
   const String& title() const { return title_; }
   String author() const;
+  // Table of contents.
+  size_t tocCount() const;
+  const char* tocTitle(size_t i) const;
+  uint8_t tocDepth(size_t i) const;
+  int currentToc() const;  // entry for the page being read, or -1
+  bool jumpToToc(size_t i);
+  bool jumpToPercent(int percent);
+  bool jumpTo(const ReadingPosition& pos);  // e.g. a bookmark
+  const char* chapterTitle() const;  // current chapter's name, or ""
+  uint32_t chapterPage() const { return page_; }
+  uint32_t chapterPages() const { return chapter_.pageCount(); }
+  bool onCover() const { return onCover_; }
+
   // Draws the cover into the framebuffer and saves it as the home-screen
   // thumbnail (the caller redraws the screen afterwards).
   void makeThumb(Ui& ui);
@@ -60,6 +73,7 @@ class EpubReader {
   void findCover();
   void renderCover(Ui& ui);
   size_t firstChapter() const;       // first readable chapter (skips a cover-only one)
+  int spineForHref(const char* href) const;
 
   // Working memory (PSRAM). Sizes follow the engine's guidance: the book
   // arena holds the ZIP catalog and table of contents, the scratch arena is

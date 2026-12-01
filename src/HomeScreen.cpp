@@ -3,16 +3,23 @@
 namespace inkpop {
 namespace {
 
-constexpr int16_t kPad = 22;
-constexpr int16_t kCoverY = 76;
+constexpr int16_t kPad = 16;
+constexpr int16_t kCoverY = kStatusBarH + 18;
+constexpr int16_t kStatRowH = 66;
 
-Rect coverRect(const Ui& ui) { return Rect{static_cast<int16_t>((ui.width() - kThumbW) / 2), kCoverY, kThumbW, kThumbH}; }
+Rect coverRect() { return Rect{kPad, kCoverY, kThumbW, kThumbH}; }
+Rect statsRect(const Ui& ui) {
+  const int16_t x = static_cast<int16_t>(kPad + kThumbW + 18);
+  return Rect{x, kCoverY, static_cast<int16_t>(ui.width() - x - kPad), kThumbH};
+}
 Rect continueRect(const Ui& ui) {
-  return Rect{kPad, static_cast<int16_t>(ui.height() - 150), static_cast<int16_t>(ui.width() - 2 * kPad), 62};
+  return Rect{kPad, static_cast<int16_t>(ui.height() - 146), static_cast<int16_t>(ui.width() - 2 * kPad), 62};
 }
 Rect libraryRect(const Ui& ui, bool hasBook) {
-  if (!hasBook) return Rect{kPad, static_cast<int16_t>(ui.height() / 2 + 40), static_cast<int16_t>(ui.width() - 2 * kPad), 62};
-  return Rect{kPad, static_cast<int16_t>(ui.height() - 74), static_cast<int16_t>(ui.width() - 2 * kPad), 52};
+  if (!hasBook) {
+    return Rect{kPad, static_cast<int16_t>(ui.height() / 2 + 40), static_cast<int16_t>(ui.width() - 2 * kPad), 62};
+  }
+  return Rect{kPad, static_cast<int16_t>(ui.height() - 72), static_cast<int16_t>(ui.width() - 2 * kPad), 52};
 }
 
 bool inside(const Rect& r, int16_t x, int16_t y) {
@@ -30,58 +37,93 @@ void button(Ui& ui, const Rect& r, const char* label, bool filled) {
           filled);
 }
 
+// One stat: a big value with a small label under it.
+void stat(Ui& ui, const Rect& col, int row, const char* value, const char* label) {
+  const int16_t y = static_cast<int16_t>(col.y + row * kStatRowH);
+  ui.text(Rect{col.x, y, col.width, ui.lineHeight(FontTitle)}, value, FontTitle, TextAlign::Right);
+  ui.text(Rect{col.x, static_cast<int16_t>(y + ui.lineHeight(FontTitle) - 4), col.width, ui.lineHeight(FontSmall)},
+          label, FontSmall, TextAlign::Right);
+}
+
+void streakLine(Ui& ui, int16_t y, uint16_t streak) {
+  char text[40];
+  if (streak == 0) {
+    snprintf(text, sizeof(text), "No streak yet - read today to start one");
+  } else {
+    snprintf(text, sizeof(text), streak == 1 ? "%u-day streak" : "%u-day streak, keep it going",
+             static_cast<unsigned>(streak));
+  }
+  ui.text(Rect{kPad, y, static_cast<int16_t>(ui.width() - 2 * kPad), ui.lineHeight(FontSmall)}, text, FontSmall,
+          TextAlign::Center);
+}
+
+// A horizontal bar chart row: label, bar, value.
+void barRow(Ui& ui, int16_t y, const char* label, uint32_t value, uint32_t max) {
+  const int16_t w = ui.width();
+  const int16_t labelW = 110;
+  const int16_t barX = static_cast<int16_t>(kPad + labelW);
+  const int16_t barW = static_cast<int16_t>(w - barX - kPad - 80);
+  ui.text(Rect{kPad, y, labelW, ui.lineHeight(FontSmall)}, label, FontSmall);
+  const int16_t filled = max > 0 ? static_cast<int16_t>(static_cast<uint64_t>(barW) * value / max) : 0;
+  ui.canvas().stroke(Rect{barX, static_cast<int16_t>(y + 3), barW, 14}, Paint::solid(Color::Black), 1);
+  if (filled > 0) ui.fill(Rect{barX, static_cast<int16_t>(y + 3), filled, 14}, Color::Black);
+  char v[16];
+  formatDuration(value, v, sizeof(v));
+  ui.text(Rect{static_cast<int16_t>(barX + barW + 8), y, 72, ui.lineHeight(FontSmall)}, v, FontSmall,
+          TextAlign::Right);
+}
+
 }  // namespace
 
 void drawHome(Ui& ui, const HomeView& view) {
   ui.clear();
+  ui.drawStatusBar();
   const int16_t w = ui.width();
-  ui.text(Rect{kPad, 22, 200, ui.lineHeight(FontTitle)}, "InkPop", FontTitle);
-  if (view.battery != nullptr) {
-    ui.text(Rect{kPad, 32, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.battery, FontSmall,
-            TextAlign::Right);
-  }
 
   if (view.bookPath == nullptr) {
-    ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 60), static_cast<int16_t>(w - 2 * kPad), 30},
-            "Welcome to InkPop", FontUi, TextAlign::Center);
+    ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 80), static_cast<int16_t>(w - 2 * kPad),
+                 ui.lineHeight(FontTitle)},
+            "Welcome to InkPop", FontTitle, TextAlign::Center);
     ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(w - 2 * kPad), 24},
             "Pick a book to start reading", FontSmall, TextAlign::Center);
     button(ui, libraryRect(ui, false), "Open library", true);
     return;
   }
 
-  // Cover: the saved thumbnail, or a plain title cover until one exists.
-  const Rect cover = coverRect(ui);
+  // Cover on the left: the saved thumbnail, or a plain title cover.
+  const Rect cover = coverRect();
   if (!drawThumb(ui, view.bookPath, cover.x, cover.y)) {
     drawPlainCover(ui, cover, view.card.title.c_str(), view.card.author.c_str());
   }
   ui.canvas().stroke(cover, Paint::solid(Color::Black), 2);
 
-  // Title and author.
-  int16_t y = static_cast<int16_t>(cover.y + cover.height + 14);
+  // Stats column on the right.
+  const Rect col = statsRect(ui);
+  const StatsSummary s = summarize(view.stats, view.card.percent);
+  char pct[8];
+  snprintf(pct, sizeof(pct), "%d%%", view.card.percent);
+  stat(ui, col, 0, s.readTime, "Reading time");
+  stat(ui, col, 1, s.timeLeft, "Time left");
+  stat(ui, col, 2, pct, "Progress");
+  stat(ui, col, 3, s.dailyAvg, "Daily average");
+  stat(ui, col, 4, s.pagesPerMin, "Pages / min");
+  stat(ui, col, 5, s.finish, "Est. finish");
+
+  // Title, author, streak.
+  int16_t y = static_cast<int16_t>(cover.y + cover.height + 12);
   TextStyle titleStyle;
   titleStyle.font = FontUi;
-  titleStyle.align = TextAlign::Center;
   titleStyle.maxLines = 2;
   ui.canvas().text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), static_cast<int16_t>(ui.lineHeight(FontUi) * 2)},
                    view.card.title.c_str(), titleStyle);
-  y = static_cast<int16_t>(y + ui.lineHeight(FontUi) * 2 + 2);
+  y = static_cast<int16_t>(y + ui.lineHeight(FontUi) * 2);
   if (view.card.author.length() > 0) {
     ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, view.card.author.c_str(),
-            FontSmall, TextAlign::Center);
+            FontSmall);
   }
-
-  // Progress: ring + "45% read".
-  const int16_t ringY = static_cast<int16_t>(continueRect(ui).y - 30);
-  char pct[24];
-  snprintf(pct, sizeof(pct), "%d%% read", view.card.percent);
-  const int16_t textW = ui.textWidth(FontUi, pct);
-  const int16_t ringR = 14;
-  const int16_t startX = static_cast<int16_t>((w - (2 * ringR + 12 + textW)) / 2);
-  ui.progressRing(static_cast<int16_t>(startX + ringR), ringY, ringR, 5, view.card.percent);
-  ui.text(Rect{static_cast<int16_t>(startX + 2 * ringR + 12), static_cast<int16_t>(ringY - ui.lineHeight(FontUi) / 2),
-               textW, ui.lineHeight(FontUi)},
-          pct, FontUi);
+  const int16_t ringY = static_cast<int16_t>(continueRect(ui).y - 24);
+  ui.progressRing(static_cast<int16_t>(w - kPad - 12), static_cast<int16_t>(y + 10), 12, 4, view.card.percent);
+  streakLine(ui, static_cast<int16_t>(ringY - 8), view.streak);
 
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);
@@ -89,8 +131,72 @@ void drawHome(Ui& ui, const HomeView& view) {
 
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y) {
   if (inside(libraryRect(ui, hasBook), x, y)) return HomeHit::Library;
-  if (hasBook && (inside(continueRect(ui), x, y) || inside(coverRect(ui), x, y))) return HomeHit::Continue;
+  if (!hasBook) return HomeHit::None;
+  if (inside(statsRect(ui), x, y)) return HomeHit::Stats;
+  if (inside(continueRect(ui), x, y) || inside(coverRect(), x, y)) return HomeHit::Continue;
   return HomeHit::None;
+}
+
+void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current) {
+  ui.clear();
+  ui.drawStatusBar();
+  const int16_t w = ui.width();
+  int16_t y = static_cast<int16_t>(kStatusBarH + 14);
+  ui.text(Rect{kPad, y, 30, ui.lineHeight(FontTitle)}, "<", FontTitle);
+  ui.text(Rect{static_cast<int16_t>(kPad + 30), y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontTitle)},
+          "Reading stats", FontTitle);
+  y = static_cast<int16_t>(y + ui.lineHeight(FontTitle) + 10);
+  ui.hline(kPad, y, static_cast<int16_t>(w - 2 * kPad), 2);
+  y = static_cast<int16_t>(y + 16);
+
+  // Four totals in a 2x2 grid.
+  char total[16], pages[16], streak[16], best[16];
+  formatDuration(g.seconds, total, sizeof(total));
+  snprintf(pages, sizeof(pages), "%lu", static_cast<unsigned long>(g.pages));
+  snprintf(streak, sizeof(streak), "%u days", static_cast<unsigned>(g.streak));
+  snprintf(best, sizeof(best), "%u days", static_cast<unsigned>(g.bestStreak));
+  const char* values[4] = {total, pages, streak, best};
+  const char* labels[4] = {"Total reading", "Pages turned", "Current streak", "Best streak"};
+  const int16_t cellW = static_cast<int16_t>((w - 2 * kPad) / 2);
+  for (int i = 0; i < 4; ++i) {
+    const int16_t cx = static_cast<int16_t>(kPad + (i % 2) * cellW);
+    const int16_t cy = static_cast<int16_t>(y + (i / 2) * 66);
+    ui.text(Rect{cx, cy, cellW, ui.lineHeight(FontTitle)}, values[i], FontTitle);
+    ui.text(Rect{cx, static_cast<int16_t>(cy + ui.lineHeight(FontTitle) - 4), cellW, ui.lineHeight(FontSmall)},
+            labels[i], FontSmall);
+  }
+  y = static_cast<int16_t>(y + 2 * 66 + 10);
+
+  // When you read: time of day and day of week.
+  ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontUi)}, "Time of day", FontUi);
+  y = static_cast<int16_t>(y + ui.lineHeight(FontUi) + 6);
+  const char* tod[4] = {"Morning", "Afternoon", "Evening", "Night"};
+  uint32_t maxTod = 1;
+  for (uint32_t v : g.timeOfDay) maxTod = v > maxTod ? v : maxTod;
+  for (int i = 0; i < 4; ++i) barRow(ui, static_cast<int16_t>(y + i * 26), tod[i], g.timeOfDay[i], maxTod);
+  y = static_cast<int16_t>(y + 4 * 26 + 12);
+
+  ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontUi)}, "Day of week", FontUi);
+  y = static_cast<int16_t>(y + ui.lineHeight(FontUi) + 6);
+  const char* dow[7] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+  uint32_t maxDow = 1;
+  for (uint32_t v : g.weekday) maxDow = v > maxDow ? v : maxDow;
+  for (int i = 0; i < 7; ++i) {
+    const int idx = (i + 1) % 7;  // weekday[] starts on Sunday; list Monday first
+    barRow(ui, static_cast<int16_t>(y + i * 26), dow[i], g.weekday[idx], maxDow);
+  }
+  y = static_cast<int16_t>(y + 7 * 26 + 8);
+
+  if (current.bookPath != nullptr && y + 40 < ui.height()) {
+    char line[96];
+    char read[16];
+    formatDuration(current.stats.seconds, read, sizeof(read));
+    snprintf(line, sizeof(line), "%s: %s over %u sessions", current.card.title.c_str(), read,
+             static_cast<unsigned>(current.stats.sessions));
+    ui.hline(kPad, y, static_cast<int16_t>(w - 2 * kPad));
+    ui.text(Rect{kPad, static_cast<int16_t>(y + 8), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)}, line,
+            FontSmall);
+  }
 }
 
 }  // namespace inkpop

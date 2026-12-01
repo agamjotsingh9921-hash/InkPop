@@ -12,7 +12,7 @@ namespace {
 using namespace freeink::book;
 
 constexpr int16_t kMarginX = 26;  // cover-title fallback only; pages use the margin setting
-constexpr int16_t kMarginTop = 24;
+constexpr int16_t kMarginTop = kStatusBarH + 12;
 constexpr int16_t kFooterH = kBookFooterH;
 // Changes whenever the embedded fonts change, so old cached layouts rebuild.
 constexpr uint32_t kFontFingerprint = 0x1B5E0001;
@@ -77,6 +77,7 @@ void EpubReader::setSettings(const ReadingSettings& settings) {
   params_.marginRight = settings_.marginPx();
   params_.baseSizePx = settings_.bodySizePx();
   params_.lineSpacingPct = settings_.lineSpacingPct();
+  params_.paragraphSpacingPct = settings_.paragraphSpacingPct();
   params_.defaultAlign = settings_.justify ? freeink::book::TextAlign::Justify : freeink::book::TextAlign::Left;
   params_.font = &activeFonts();
 }
@@ -349,6 +350,7 @@ void EpubReader::render(Ui& ui) {
   char pageInfo[40];
   snprintf(pageInfo, sizeof(pageInfo), "Ch. %u \xC2\xB7 %u/%u", static_cast<unsigned>(spine_ - firstChapter() + 1),
            static_cast<unsigned>(page_ + 1), static_cast<unsigned>(chapter_.pageCount()));
+  ui.drawStatusBar();
   drawBookFooter(ui, marginX(), title_.c_str(), pageInfo, percent());
 }
 
@@ -385,6 +387,95 @@ bool EpubReader::prevPage() {
   }
   loadChapter(spine_);
   onCover_ = true;  // before the first page comes the cover
+  return true;
+}
+
+// ------------------------------------------------------- contents and jumps
+
+size_t EpubReader::tocCount() const { return open_ ? book_.tocCount() : 0; }
+
+const char* EpubReader::tocTitle(size_t i) const {
+  const TocEntry* e = book_.tocEntry(i);
+  return e != nullptr && e->title != nullptr ? e->title : "";
+}
+
+uint8_t EpubReader::tocDepth(size_t i) const {
+  const TocEntry* e = book_.tocEntry(i);
+  return e != nullptr ? e->depth : 0;
+}
+
+int EpubReader::spineForHref(const char* href) const {
+  if (href == nullptr) return -1;
+  for (size_t s = 0; s < book_.spineCount(); ++s) {
+    const ManifestItem* item = book_.spineItem(s);
+    if (item != nullptr && item->href != nullptr && strcmp(item->href, href) == 0) return static_cast<int>(s);
+  }
+  return -1;
+}
+
+int EpubReader::currentToc() const {
+  // The last contents entry whose chapter starts at or before this one.
+  int best = -1;
+  for (size_t i = 0; i < book_.tocCount(); ++i) {
+    const int s = spineForHref(book_.tocEntry(i)->href);
+    if (s >= 0 && static_cast<size_t>(s) <= spine_) best = static_cast<int>(i);
+  }
+  return best;
+}
+
+const char* EpubReader::chapterTitle() const {
+  const int t = currentToc();
+  return t >= 0 ? tocTitle(static_cast<size_t>(t)) : "";
+}
+
+bool EpubReader::jumpToToc(size_t i) {
+  const TocEntry* e = book_.tocEntry(i);
+  if (e == nullptr) return false;
+  const int s = spineForHref(e->href);
+  if (s < 0 || !loadChapter(static_cast<size_t>(s)) || chapter_.pageCount() == 0) return false;
+  onCover_ = false;
+  page_ = 0;
+  // Land on the exact heading when the entry points inside the chapter.
+  uint32_t ch = 0;
+  if (e->fragment != nullptr && chapter_.charForAnchor(ZipCatalog::hashPath(e->fragment), &ch)) {
+    page_ = chapter_.pageForChar(ch);
+    if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
+  }
+  return true;
+}
+
+bool EpubReader::jumpToPercent(int percent) {
+  if (book_.spineCount() == 0) return false;
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  // Inverse of percent(): whole chapters, then a share of one.
+  const uint64_t scaled = static_cast<uint64_t>(percent) * book_.spineCount() * 65536u / 100u;
+  size_t s = static_cast<size_t>(scaled >> 16);
+  uint32_t frac = static_cast<uint32_t>(scaled & 0xFFFF);
+  if (s >= book_.spineCount()) {
+    s = book_.spineCount() - 1;
+    frac = 0xFFFF;
+  }
+  for (; s < book_.spineCount(); ++s, frac = 0) {
+    if (loadChapter(s) && chapter_.pageCount() > 0) {
+      onCover_ = false;
+      page_ = static_cast<uint32_t>((static_cast<uint64_t>(frac) * chapter_.pageCount()) >> 16);
+      if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool EpubReader::jumpTo(const ReadingPosition& pos) {
+  if (pos.a == kCoverPosition) {
+    onCover_ = true;
+    return true;
+  }
+  if (pos.a >= book_.spineCount() || !loadChapter(pos.a) || chapter_.pageCount() == 0) return false;
+  onCover_ = false;
+  page_ = chapter_.pageForChar(pos.b);
+  if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
   return true;
 }
 

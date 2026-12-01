@@ -9,13 +9,22 @@ namespace {
 constexpr const char* kPrefsNamespace = "inkpop";
 constexpr int16_t kPad = 22;
 constexpr int16_t kBarH = 40;
-constexpr int16_t kBrightnessBarY = 112;
-constexpr int16_t kWarmthBarY = 207;
+constexpr int16_t kInfoH = 100;  // book rows at the top while reading
 constexpr int16_t kTouchSlop = 14;  // extra touch area around each bar
 
 uint8_t clampPercent(int v, int lo) { return static_cast<uint8_t>(v < lo ? lo : (v > 100 ? 100 : v)); }
 
-Rect toggleRect(const Ui& ui) { return Rect{static_cast<int16_t>(ui.width() - kPad - 110), 14, 110, 44}; }
+// Top of the light section: below the status bar and, while reading, the book rows.
+int16_t base(bool reading) { return static_cast<int16_t>(kStatusBarH + (reading ? kInfoH : 0)); }
+int16_t brightnessY(bool reading) { return static_cast<int16_t>(base(reading) + 98); }
+int16_t warmthY(bool reading) { return static_cast<int16_t>(base(reading) + 184); }
+Rect toggleRect(const Ui& ui, bool reading) {
+  return Rect{static_cast<int16_t>(ui.width() - kPad - 110), static_cast<int16_t>(base(reading) + 12), 110, 44};
+}
+Rect quickRect(const Ui& ui, bool reading, int i) {  // 0 = Dark mode, 1 = Home
+  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - 14) / 2);
+  return Rect{static_cast<int16_t>(kPad + i * (w + 14)), static_cast<int16_t>(base(reading) + 246), w, 48};
+}
 Rect barRect(const Ui& ui, int16_t y) { return Rect{kPad, y, static_cast<int16_t>(ui.width() - 2 * kPad), kBarH}; }
 
 bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 0) {
@@ -101,67 +110,94 @@ void Light::setWarmth(int percent, bool save) {
 
 // ------------------------------------------------------------------ shade
 
+int16_t lightShadeHeight(bool reading) { return static_cast<int16_t>(base(reading) + 330); }
+
 bool isPullDown(int16_t startY, int16_t endY, int16_t screenH) {
   return startY < screenH / 8 && endY - startY > screenH / 8;
 }
 
-void drawLightShade(Ui& ui, const Light& light) {
+void drawLightShade(Ui& ui, const Light& light, const ShadeInfo& info) {
   const int16_t w = ui.width();
-  ui.fill(Rect{0, 0, w, kLightShadeH}, Color::White);
-  ui.fill(Rect{0, static_cast<int16_t>(kLightShadeH - 3), w, 3}, Color::Black);  // edge of the shade
-
+  const int16_t h = lightShadeHeight(info.reading);
+  const bool r = info.reading;
+  ui.fill(Rect{0, 0, w, h}, Color::White);
+  ui.drawStatusBar();
+  ui.fill(Rect{0, static_cast<int16_t>(h - 3), w, 3}, Color::Black);  // edge of the shade
   const int16_t lh = ui.lineHeight(FontUi);
-  ui.text(Rect{kPad, 24, 240, lh}, "Front light", FontUi);
+  const int16_t sh = ui.lineHeight(FontSmall);
+
+  if (r) {  // what you're reading
+    const int16_t y = static_cast<int16_t>(kStatusBarH + 10);
+    ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), lh}, info.title, FontUi);
+    ui.text(Rect{kPad, static_cast<int16_t>(y + lh + 2), static_cast<int16_t>(w - 2 * kPad), sh}, info.chapter, FontSmall);
+    ui.text(Rect{kPad, static_cast<int16_t>(y + lh + sh + 8), static_cast<int16_t>(w - 2 * kPad), sh}, info.pageLine,
+            FontSmall);
+    ui.hline(kPad, static_cast<int16_t>(base(true) - 4), static_cast<int16_t>(w - 2 * kPad));
+  }
+
+  ui.text(Rect{kPad, static_cast<int16_t>(base(r) + 22), 240, lh}, "Front light", FontUi);
   if (!light.available()) {
-    ui.text(Rect{kPad, 120, static_cast<int16_t>(w - 2 * kPad), lh}, "This reader has no front light", FontUi,
-            TextAlign::Center);
+    ui.text(Rect{kPad, static_cast<int16_t>(base(r) + 120), static_cast<int16_t>(w - 2 * kPad), lh},
+            "This reader has no front light", FontUi, TextAlign::Center);
   } else {
-    const Rect t = toggleRect(ui);
+    const Rect t = toggleRect(ui, r);
     if (light.on()) {
       ui.canvas().fill(t, Paint::solid(Color::Black), t.height / 2);
     } else {
       ui.canvas().stroke(t, Paint::solid(Color::Black), 2, t.height / 2);
     }
-    ui.text(Rect{t.x, static_cast<int16_t>(t.y + (t.height - lh) / 2), t.width, lh}, light.on() ? "On" : "Off",
-            FontUi, TextAlign::Center, light.on());
+    ui.text(Rect{t.x, static_cast<int16_t>(t.y + (t.height - lh) / 2), t.width, lh}, light.on() ? "On" : "Off", FontUi,
+            TextAlign::Center, light.on());
 
     char value[24];
     snprintf(value, sizeof(value), "%u%%", light.brightness());
-    row(ui, 78, "Brightness", value);
-    bar(ui, barRect(ui, kBrightnessBarY), light.brightness());
-
+    row(ui, static_cast<int16_t>(brightnessY(r) - 34), "Brightness", value);
+    bar(ui, barRect(ui, brightnessY(r)), light.brightness());
     snprintf(value, sizeof(value), "%u%% warm", light.warmth());
-    row(ui, 173, "Warmth", value);
-    bar(ui, barRect(ui, kWarmthBarY), light.warmth());
+    row(ui, static_cast<int16_t>(warmthY(r) - 34), "Warmth", value);
+    bar(ui, barRect(ui, warmthY(r)), light.warmth());
+  }
+
+  // Quick buttons.
+  for (int i = 0; i < 2; ++i) {
+    const Rect q = quickRect(ui, r, i);
+    const bool on = i == 0 && info.dark;
+    if (on) {
+      ui.canvas().fill(q, Paint::solid(Color::Black), q.height / 2);
+    } else {
+      ui.canvas().stroke(q, Paint::solid(Color::Black), 2, q.height / 2);
+    }
+    ui.text(Rect{q.x, static_cast<int16_t>(q.y + (q.height - lh) / 2), q.width, lh},
+            i == 0 ? (info.dark ? "Dark mode: on" : "Dark mode") : "Home", FontUi, TextAlign::Center, on);
   }
 
   // Grab handle, a hint that the shade can be pushed back up.
-  ui.canvas().fill(Rect{static_cast<int16_t>(w / 2 - 30), static_cast<int16_t>(kLightShadeH - 22), 60, 6},
+  ui.canvas().fill(Rect{static_cast<int16_t>(w / 2 - 30), static_cast<int16_t>(h - 20), 60, 6},
                    Paint::solid(Color::Black), 3);
 }
 
-ShadeTap lightShadeHit(const Ui& ui, int16_t x, int16_t y) {
+ShadeTap lightShadeHit(const Ui& ui, bool reading, int16_t x, int16_t y) {
   ShadeTap tap;
-  if (y >= kLightShadeH) {
+  if (y >= lightShadeHeight(reading)) {
     tap.hit = ShadeHit::Outside;
-  } else if (inside(toggleRect(ui), x, y, 8)) {
+  } else if (inside(toggleRect(ui, reading), x, y, 8)) {
     tap.hit = ShadeHit::Toggle;
-  } else if (inside(barRect(ui, kBrightnessBarY), x, y, kTouchSlop)) {
+  } else if (inside(barRect(ui, brightnessY(reading)), x, y, kTouchSlop)) {
     tap.hit = ShadeHit::Brightness;
-    tap.value = percentAt(barRect(ui, kBrightnessBarY), x);
-  } else if (inside(barRect(ui, kWarmthBarY), x, y, kTouchSlop)) {
+    tap.value = percentAt(barRect(ui, brightnessY(reading)), x);
+  } else if (inside(barRect(ui, warmthY(reading)), x, y, kTouchSlop)) {
     tap.hit = ShadeHit::Warmth;
-    tap.value = percentAt(barRect(ui, kWarmthBarY), x);
+    tap.value = percentAt(barRect(ui, warmthY(reading)), x);
+  } else if (inside(quickRect(ui, reading, 0), x, y, 6)) {
+    tap.hit = ShadeHit::DarkMode;
+  } else if (inside(quickRect(ui, reading, 1), x, y, 6)) {
+    tap.hit = ShadeHit::Home;
   }
   return tap;
 }
 
-}  // namespace inkpop
-
-namespace inkpop {
-
-int shadeBarPercent(const Ui& ui, ShadeHit bar, int16_t x) {
-  return percentAt(barRect(ui, bar == ShadeHit::Warmth ? kWarmthBarY : kBrightnessBarY), x);
+int shadeBarPercent(const Ui& ui, ShadeHit, int16_t x) {
+  return percentAt(barRect(ui, brightnessY(false)), x);  // both bars share x and width
 }
 
 }  // namespace inkpop

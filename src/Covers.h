@@ -34,6 +34,13 @@ bool hasThumb(const char* bookPath);
 // Draws the saved thumbnail at (x, y); false if there is none.
 bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y);
 
+// Draws the saved thumbnail at double size, filling the screen (sleep screen).
+bool drawThumbFullScreen(Ui& ui, const char* bookPath);
+
+// Draws /sleep.bmp from the SD card, fitted to the screen. Supports
+// uncompressed BMP images with 8, 24 or 32 bits per pixel.
+bool drawSleepPicture(Ui& ui);
+
 // Title, author and progress, saved per book for the home screen.
 struct BookCard {
   String title;

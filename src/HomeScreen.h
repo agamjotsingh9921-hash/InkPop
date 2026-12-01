@@ -1,8 +1,10 @@
 #pragma once
-// The home screen: the book you're reading (cover, title, author, progress)
-// with a big "Continue reading" button, and a way into the library.
+// The home screen: the book you're reading (cover, title, author, progress and
+// reading stats) with a big "Continue reading" button, and a way into the
+// library. Plus the full reading-stats page.
 
 #include "Covers.h"
+#include "ReadingStats.h"
 #include "Ui.h"
 
 namespace inkpop {
@@ -10,12 +12,16 @@ namespace inkpop {
 struct HomeView {
   const char* bookPath;  // nullptr when no book has been opened yet
   BookCard card;
-  const char* battery;  // e.g. "87%", or nullptr
+  BookStats stats;
+  uint16_t streak = 0;  // days in a row with reading
 };
 
 void drawHome(Ui& ui, const HomeView& view);
 
-enum class HomeHit : uint8_t { None, Continue, Library };
+enum class HomeHit : uint8_t { None, Continue, Library, Stats };
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y);
+
+// The reading-stats page: totals, streaks, and when you read.
+void drawStatsPage(Ui& ui, const GlobalStats& global, const HomeView& current);
 
 }  // namespace inkpop

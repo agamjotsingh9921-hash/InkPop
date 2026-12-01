@@ -1,6 +1,8 @@
 #include "Ui.h"
 
 #include <math.h>
+
+#include "Clock.h"
 #include <new>
 
 #include "fonts/InkPopBookFont.h"
@@ -44,6 +46,26 @@ void Ui::present(bool forceFull) {
   } else {
     display_.displayBuffer(EInkDisplay::FAST_REFRESH);
     ++fastRefreshes_;
+  }
+}
+
+void Ui::drawStatusBar(bool inverted) {
+  const int16_t w = width();
+  const int16_t lh = lineHeight(FontSmall);
+  const Rect bar{0, 0, w, kStatusBarH};
+  fill(bar, inverted ? Color::Black : Color::White);
+  const Rect row{14, static_cast<int16_t>((kStatusBarH - lh) / 2 + 1), static_cast<int16_t>(w - 28), lh};
+  Date d;
+  if (clock::now(&d)) {
+    char date[16], time[16];
+    clock::formatDate(d, date, sizeof(date));
+    clock::formatTime(d, time, sizeof(time));
+    text(row, date, FontSmall, TextAlign::Left, inverted);
+    text(row, time, FontSmall, TextAlign::Center, inverted);
+  }
+  if (batteryText_ != nullptr) {
+    const char* b = batteryText_();
+    if (b != nullptr) text(row, b, FontSmall, TextAlign::Right, inverted);
   }
 }
 

@@ -182,6 +182,111 @@ bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y) {
   return true;
 }
 
+bool drawThumbFullScreen(Ui& ui, const char* bookPath) {
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (!f) return false;
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
+  if (bits == nullptr) {
+    f.close();
+    return false;
+  }
+  const int n = f.read(bits, kThumbBytes);
+  f.close();
+  if (n != static_cast<int>(kThumbBytes)) {
+    freeLarge(bits);
+    return false;
+  }
+  for (int16_t y = 0; y < ui.height(); ++y) {
+    for (int16_t x = 0; x < ui.width(); ++x) {
+      const int16_t tx = static_cast<int16_t>(x / 2), ty = static_cast<int16_t>(y / 2);
+      const bool white = bits[ty * (kThumbW / 8) + tx / 8] & (0x80 >> (tx % 8));
+      setPixel(ui, x, y, !white);
+    }
+  }
+  freeLarge(bits);
+  return true;
+}
+
+bool drawSleepPicture(Ui& ui) {
+  FsFile f = SdMan.open("/sleep.bmp", O_RDONLY);
+  if (!f) return false;
+  uint8_t h[54];
+  if (f.read(h, sizeof(h)) != static_cast<int>(sizeof(h)) || h[0] != 'B' || h[1] != 'M') {
+    f.close();
+    return false;
+  }
+  auto u32 = [&](int o) { return static_cast<uint32_t>(h[o] | (h[o + 1] << 8) | (h[o + 2] << 16) | (h[o + 3] << 24)); };
+  const uint32_t dataOffset = u32(10);
+  const int32_t bw = static_cast<int32_t>(u32(18));
+  int32_t bh = static_cast<int32_t>(u32(22));
+  const uint16_t bpp = static_cast<uint16_t>(h[28] | (h[29] << 8));
+  const uint32_t compression = u32(30);
+  const bool bottomUp = bh > 0;
+  if (bh < 0) bh = -bh;
+  if (bw <= 0 || bh <= 0 || bw > 4000 || bh > 4000 || compression != 0 || (bpp != 8 && bpp != 24 && bpp != 32)) {
+    Serial.println("[inkpop] sleep.bmp: unsupported format (use an uncompressed 8/24/32-bit BMP)");
+    f.close();
+    return false;
+  }
+  // 8-bit images carry a gray/colour palette right after the header.
+  uint8_t palette[256];
+  if (bpp == 8) {
+    const uint32_t headerSize = u32(14);
+    if (!f.seekSet(14 + headerSize)) {
+      f.close();
+      return false;
+    }
+    uint8_t entry[4];
+    for (int i = 0; i < 256; ++i) {
+      if (f.read(entry, 4) != 4) break;
+      palette[i] = static_cast<uint8_t>((entry[0] * 29 + entry[1] * 150 + entry[2] * 77) >> 8);
+    }
+  }
+  const uint32_t rowBytes = ((static_cast<uint32_t>(bw) * bpp / 8) + 3) & ~3u;
+  uint8_t* row = static_cast<uint8_t*>(allocLarge(rowBytes));
+  if (row == nullptr) {
+    f.close();
+    return false;
+  }
+  // Fit to the screen, keeping the shape; ordered dither to black and white.
+  const int32_t sw = ui.width(), sh = ui.height();
+  int32_t w = sw, hgt = bh * sw / bw;
+  if (hgt > sh) {
+    hgt = sh;
+    w = bw * sh / bh;
+  }
+  const int16_t x0 = static_cast<int16_t>((sw - w) / 2), y0 = static_cast<int16_t>((sh - hgt) / 2);
+  static constexpr uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  int32_t loadedRow = -1;
+  for (int32_t y = 0; y < hgt; ++y) {
+    const int32_t sy = y * bh / hgt;
+    if (sy != loadedRow) {
+      const int32_t fileRow = bottomUp ? bh - 1 - sy : sy;
+      if (!f.seekSet(dataOffset + static_cast<uint32_t>(fileRow) * rowBytes) || f.read(row, rowBytes) != static_cast<int>(rowBytes)) {
+        break;
+      }
+      loadedRow = sy;
+    }
+    for (int32_t x = 0; x < w; ++x) {
+      const int32_t sx = x * bw / w;
+      uint8_t gray;
+      if (bpp == 8) {
+        gray = palette[row[sx]];
+      } else {
+        const uint8_t* p = row + sx * (bpp / 8);
+        gray = static_cast<uint8_t>((p[0] * 29 + p[1] * 150 + p[2] * 77) >> 8);  // BGR
+      }
+      const int16_t px = static_cast<int16_t>(x0 + x), py = static_cast<int16_t>(y0 + y);
+      setPixel(ui, px, py, gray < kBayer[py % 4][px % 4] * 16 + 8);
+    }
+  }
+  freeLarge(row);
+  f.close();
+  return true;
+}
+
 void saveBookCard(const char* bookPath, const BookCard& card) {
   if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
   char path[48];

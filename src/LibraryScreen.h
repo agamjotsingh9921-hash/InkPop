@@ -9,7 +9,7 @@
 
 namespace inkpop {
 
-constexpr int16_t kLibraryHeaderH = 76;
+constexpr int16_t kLibraryHeaderH = 100;  // status bar + title
 constexpr int16_t kLibraryFooterH = 44;
 constexpr int16_t kLibraryRowH = 58;
 constexpr int16_t kBackButtonW = 170;  // tap area of "< Library" in the header

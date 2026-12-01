@@ -1,0 +1,90 @@
+#include "Clock.h"
+
+#include <cstdio>
+
+#if defined(ESP_PLATFORM)
+#include <Rtc.h>
+#endif
+
+namespace inkpop {
+namespace clock {
+namespace {
+
+#if defined(ESP_PLATFORM)
+freeink::Rtc rtc;
+#endif
+bool started = false;
+
+const char* const kMonths[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+bool leap(uint16_t y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+uint8_t monthDays(uint16_t y, uint8_t m) {
+  static const uint8_t kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  return static_cast<uint8_t>(m == 2 && leap(y) ? 29 : kDays[m - 1]);
+}
+
+}  // namespace
+
+bool begin() {
+#if defined(ESP_PLATFORM)
+  started = rtc.begin();
+#else
+  started = true;
+#endif
+  return started;
+}
+
+bool now(Date* out) {
+  if (!started) return false;
+#if defined(ESP_PLATFORM)
+  freeink::Rtc::DateTime dt;
+  if (!rtc.now(dt) || dt.year < 2024) return false;  // never set: don't show a wrong date
+  out->year = dt.year;
+  out->month = dt.month;
+  out->day = dt.day;
+  out->hour = dt.hour;
+  out->minute = dt.minute;
+  out->weekday = dt.weekday;
+  return true;
+#else
+  *out = Date{2026, 12, 5, 10, 52, 6};  // fixed time for desktop previews
+  return true;
+#endif
+}
+
+uint32_t dayNumber(const Date& d) {
+  uint32_t n = 0;
+  for (uint16_t y = 2000; y < d.year; ++y) n += leap(y) ? 366 : 365;
+  for (uint8_t m = 1; m < d.month; ++m) n += monthDays(d.year, m);
+  return n + d.day - 1;
+}
+
+Date fromDayNumber(uint32_t day) {
+  Date d;
+  d.year = 2000;
+  while (true) {
+    const uint32_t len = leap(d.year) ? 366 : 365;
+    if (day < len) break;
+    day -= len;
+    ++d.year;
+  }
+  d.month = 1;
+  while (day >= monthDays(d.year, d.month)) {
+    day -= monthDays(d.year, d.month);
+    ++d.month;
+  }
+  d.day = static_cast<uint8_t>(day + 1);
+  return d;
+}
+
+void formatDate(const Date& d, char* out, int cap) {
+  snprintf(out, cap, "%s %u", kMonths[(d.month - 1) % 12], static_cast<unsigned>(d.day));
+}
+
+void formatTime(const Date& d, char* out, int cap) {
+  const unsigned h12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  snprintf(out, cap, "%u:%02u %s", h12, static_cast<unsigned>(d.minute), d.hour < 12 ? "AM" : "PM");
+}
+
+}  // namespace clock
+}  // namespace inkpop

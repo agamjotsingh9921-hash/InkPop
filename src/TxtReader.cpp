@@ -6,7 +6,7 @@ namespace inkpop {
 namespace {
 
 constexpr int16_t kMarginX = 26;
-constexpr int16_t kMarginTop = 22;
+constexpr int16_t kMarginTop = kStatusBarH + 12;
 constexpr int16_t kFooterH = kBookFooterH;
 
 bool isSpace(char c) { return c == ' ' || c == '\t'; }
@@ -105,6 +105,7 @@ void TxtReader::render(Ui& ui) {
   ui_ = &ui;
   area_ = area;
   nextStart_ = layoutPage(ui, pageStarts_[page_], area, true);
+  ui.drawStatusBar();
   drawBookFooter(ui, kMarginX, title_.c_str(), "", percent());
 }
 
