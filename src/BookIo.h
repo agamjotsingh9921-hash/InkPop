@@ -76,6 +76,8 @@ struct ReadingPosition {
   uint32_t b = 0;
 };
 uint32_t pathId(const char* path);  // short stable id for a book path
+// Name of a book's page-cache folder: FNV-1a of its path and file size.
+uint32_t bookCacheId(const char* path, uint64_t size);
 bool loadPosition(const char* bookPath, ReadingPosition* out);
 void savePosition(const char* bookPath, const ReadingPosition& pos);
 // `wasOpen`: the book was still open when the reader went to sleep, so it

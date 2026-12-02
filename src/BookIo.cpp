@@ -207,6 +207,13 @@ void savePosition(const char* bookPath, const ReadingPosition& pos) {
   writeSmallFile(path, text);
 }
 
+uint32_t bookCacheId(const char* path, uint64_t size) {
+  uint32_t h = 2166136261u;
+  for (const char* p = path; *p; ++p) h = (h ^ static_cast<uint8_t>(*p)) * 16777619u;
+  for (int i = 0; i < 8; ++i) h = (h ^ static_cast<uint8_t>(size >> (8 * i))) * 16777619u;
+  return h;
+}
+
 bool loadLastBook(char* pathOut, size_t cap, bool* wasOpen) {
   *wasOpen = false;
   if (!readSmallFile(kLastBookFile, pathOut, cap)) return false;

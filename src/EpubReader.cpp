@@ -20,12 +20,7 @@ constexpr int16_t kFooterH = kBookFooterH;
 constexpr uint32_t kFontFingerprint = 0x1B5E0001;
 
 // A short, stable folder name for a book: FNV-1a of its path and size.
-uint32_t bookId(const char* path, uint64_t size) {
-  uint32_t h = 2166136261u;
-  for (const char* p = path; *p; ++p) h = (h ^ static_cast<uint8_t>(*p)) * 16777619u;
-  for (int i = 0; i < 8; ++i) h = (h ^ static_cast<uint8_t>(size >> (8 * i))) * 16777619u;
-  return h;
-}
+uint32_t bookId(const char* path, uint64_t size) { return bookCacheId(path, size); }
 
 }  // namespace
 

@@ -61,10 +61,16 @@ struct GridView {
   int first = 0;                 // first book on screen
   int selected = -1;
   int chipFocus = -1;  // buttons-only readers: the filter button with the focus frame
+  // Select mode: tick books to delete several at once.
+  bool selectMode = false;
+  std::vector<uint8_t> checked;  // one per book in `books`
+  int checkedCount = 0;
   const char* empty;
 };
 
 void drawGrid(Ui& ui, const GridView& view);
 int gridHit(const Ui& ui, const GridView& view, int16_t x, int16_t y);  // book index or -1
+bool gridSelectHit(const Ui& ui, int16_t x, int16_t y);  // the "Select" / "Done" button
+bool gridDeleteHit(const Ui& ui, int16_t x, int16_t y);  // "Delete (n)" in select mode
 
 }  // namespace inkpop

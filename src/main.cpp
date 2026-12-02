@@ -24,6 +24,8 @@
 #include "HomeScreen.h"
 #include "Achievements.h"
 #include "Beam.h"
+#include "BookManage.h"
+#include "Sheet.h"
 #include "BeamScreen.h"
 #include "Highlights.h"
 #include "Origami.h"
@@ -76,7 +78,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam, BookActions, ConfirmDelete };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -266,6 +268,12 @@ int shelfFirst = 0;  // first shelf on screen
 int shelfSel = -1;   // button selection among the shelf targets
 int gridFirst = 0;   // first book on screen inside a folder
 int gridSel = -1;
+// Removing books: the book whose menu is open, select mode in a folder, and
+// the books waiting for "Delete?" to be answered (library indexes).
+int actionBook = -1;
+bool selectMode = false;
+std::vector<uint8_t> checkedBooks;  // by library index
+std::vector<int> pendingDelete;
 std::vector<std::vector<int>> shelfBookIndex;  // library index of each cover on each shelf
 
 // Books of a folder in shelf order: being read (furthest first), then new, then finished.
@@ -342,6 +350,14 @@ inkpop::GridView gridView() {
   v.first = gridFirst;
   v.selected = gridChipMode ? -1 : gridSel;
   v.chipFocus = gridChipMode ? bookFilter : -1;
+  v.selectMode = selectMode;
+  if (selectMode) {
+    if (checkedBooks.size() != library.books().size()) checkedBooks.assign(library.books().size(), 0);
+    for (const int i : shown) {
+      v.checked.push_back(checkedBooks[i]);
+      if (checkedBooks[i]) ++v.checkedCount;
+    }
+  }
   return v;
 }
 
@@ -698,13 +714,83 @@ void showBeam() {
 }
 
 // Rescans the card (after Beam added books), keeping the current book.
-void rescanLibrary() {
+void rescanLibrary(bool keepFolder = false) {
   const String last = lastBookIndex >= 0 ? library.books()[lastBookIndex].path : String("");
+  const String folder = keepFolder && openFolder >= 0 ? library.folders()[openFolder].name : String("");
   library.scan();
   loadBookStatus();
   lastBookIndex = last.length() > 0 ? findBook(last.c_str()) : -1;
   openFolder = -1;
+  for (size_t i = 0; folder.length() > 0 && i < library.folders().size(); ++i) {
+    if (library.folders()[i].name == folder) openFolder = static_cast<int>(i);
+  }
   folderSel = folderTop = bookSel = bookTop = 0;
+  gridFirst = 0;
+  gridSel = -1;
+  checkedBooks.clear();
+}
+
+// ------------------------------------------------------------ remove books
+
+const char* const kActionsStarted[3] = {"Remove from Reading", "Delete book", "Cancel"};
+const char* const kActionsNew[2] = {"Delete book", "Cancel"};
+
+bool actionBookStarted() { return isStarted(actionBook) || isFinished(actionBook); }
+
+void showBookActions(int book) {
+  actionBook = book;
+  screen = Screen::BookActions;
+  drawLibrary();
+  const bool started = actionBookStarted();
+  inkpop::drawSheet(ui, library.books()[book].title.c_str(),
+                    started ? "Opened by mistake? Remove from Reading puts it back to New." : nullptr,
+                    started ? kActionsStarted : kActionsNew, started ? 3 : 2, -1);
+  ui.present();
+}
+
+void showConfirmDelete() {
+  screen = Screen::ConfirmDelete;
+  drawLibrary();
+  char title[64];
+  if (pendingDelete.size() == 1) {
+    snprintf(title, sizeof(title), "Delete \"%s\"?", library.books()[pendingDelete[0]].title.c_str());
+  } else {
+    snprintf(title, sizeof(title), "Delete %u books?", static_cast<unsigned>(pendingDelete.size()));
+  }
+  static const char* const kButtons[2] = {"Delete", "Cancel"};
+  inkpop::drawSheet(ui, title, "This removes them from the SD card. It can't be undone.", kButtons, 2, 0);
+  ui.present();
+}
+
+void resetActionBook() {
+  inkpop::resetBookProgress(library.books()[actionBook].path.c_str());
+  if (actionBook == lastBookIndex) {
+    inkpop::clearLastBook();
+    lastBookIndex = -1;
+  }
+  bookPercent[actionBook] = -1;
+  bookDone[actionBook] = 0;
+  showLibrary();
+}
+
+void deletePending() {
+  ui.clear();
+  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 20), static_cast<int16_t>(ui.width() - 2 * kPad), 30},
+          "Deleting...", inkpop::FontUi, TextAlign::Center);
+  ui.present();
+  int deleted = 0;
+  for (const int i : pendingDelete) {
+    const String path = library.books()[i].path;
+    if (i == lastBookIndex) {
+      inkpop::clearLastBook();
+      lastBookIndex = -1;
+    }
+    if (inkpop::deleteBookFiles(path.c_str())) ++deleted;
+  }
+  pendingDelete.clear();
+  selectMode = false;
+  rescanLibrary(true);
+  showLibrary(true);
 }
 
 void closeBeam() {
@@ -1749,7 +1835,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -1758,6 +1844,54 @@ void loop() {
   switch (screen) {
     case Screen::Library:
       if (shelvesMode()) {
+        // Hold a book: its menu (Remove from Reading, Delete).
+        float lpx = 0, lpy = 0;
+        if (input.wasTouchLongPress(lpx, lpy)) {
+          const freeink::ui::Point p = ui.touchToCanvas(lpx, lpy);
+          int book = -1;
+          if (inFolderList()) {
+            const inkpop::ShelvesView v = shelvesView();
+            const inkpop::ShelfHit hit = inkpop::shelvesHit(ui, v, p.x, p.y);
+            if (hit.kind == inkpop::ShelfHitKind::Book) book = shelfBookIndex[hit.shelf][hit.book];
+          } else if (!selectMode) {
+            const int i = inkpop::gridHit(ui, gridView(), p.x, p.y);
+            if (i >= 0) book = shownBooks()[i];
+          }
+          if (book >= 0) {
+            input.suppressTouchContact();
+            showBookActions(book);
+            break;
+          }
+        }
+        if (!inFolderList() && tapped && inkpop::gridSelectHit(ui, tap.x, tap.y)) {
+          selectMode = !selectMode;
+          checkedBooks.assign(library.books().size(), 0);
+          showLibrary();
+          break;
+        }
+        if (!inFolderList() && selectMode) {
+          if (home || (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW)) {
+            selectMode = false;
+            showLibrary();
+          } else if (tapped && inkpop::gridDeleteHit(ui, tap.x, tap.y)) {
+            pendingDelete.clear();
+            for (size_t i = 0; i < checkedBooks.size(); ++i) {
+              if (checkedBooks[i]) pendingDelete.push_back(static_cast<int>(i));
+            }
+            if (!pendingDelete.empty()) showConfirmDelete();
+          } else if (tapped) {
+            const int i = inkpop::gridHit(ui, gridView(), tap.x, tap.y);
+            if (i >= 0) {
+              const int book = shownBooks()[i];
+              checkedBooks[book] = checkedBooks[book] ? 0 : 1;
+              showLibrary();
+            }
+          } else if (swiped) {
+            shelvesInput(false, false, false, false, false, tap, swipeEnd.y < swipeStart.y - 60,
+                         swipeEnd.y > swipeStart.y + 60);
+          }
+          break;
+        }
         shelvesInput(left, right, power || input.wasPressed(InputManager::BTN_CONFIRM), home, tapped, tap,
                      swiped && swipeEnd.y < swipeStart.y - 60, swiped && swipeEnd.y > swipeStart.y + 60);
         break;
@@ -1974,6 +2108,36 @@ void loop() {
         beamChanged();
       }
       break;
+
+    case Screen::BookActions: {
+      const bool started = actionBookStarted();
+      const int n = started ? 3 : 2;
+      int choice = -1;
+      if (tapped) choice = inkpop::sheetHit(ui, n, tap.x, tap.y);
+      if (home || choice == -2 || choice == n - 1) {
+        showLibrary();
+      } else if (choice >= 0) {
+        if (started && choice == 0) {
+          resetActionBook();
+        } else {
+          pendingDelete.assign(1, actionBook);
+          showConfirmDelete();
+        }
+      }
+      break;
+    }
+
+    case Screen::ConfirmDelete: {
+      int choice = -1;
+      if (tapped) choice = inkpop::sheetHit(ui, 2, tap.x, tap.y);
+      if (choice == 0) {
+        deletePending();
+      } else if (home || choice == 1 || choice == -2) {
+        pendingDelete.clear();
+        showLibrary();
+      }
+      break;
+    }
 
     case Screen::Pick: {
       inkpop::PickHit hit = inkpop::PickHit::None;

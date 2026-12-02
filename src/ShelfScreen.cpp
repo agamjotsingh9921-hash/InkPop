@@ -254,8 +254,42 @@ ShelfHit shelvesHit(const Ui& ui, const ShelvesView& v, int16_t x, int16_t y) {
   return ShelfHit{};
 }
 
+Rect selectRect(const Ui& ui) {
+  return Rect{static_cast<int16_t>(ui.width() - 22 - 96), static_cast<int16_t>(kStatusBarH + 20), 96, 36};
+}
+Rect deleteRect(const Ui& ui) {
+  return Rect{static_cast<int16_t>(ui.width() / 2 - 110), static_cast<int16_t>(ui.height() - kLibraryFooterH - 4), 220,
+              static_cast<int16_t>(kLibraryFooterH - 4)};
+}
+
+bool gridSelectHit(const Ui& ui, int16_t x, int16_t y) { return inside(selectRect(ui), x, y, 8); }
+bool gridDeleteHit(const Ui& ui, int16_t x, int16_t y) { return inside(deleteRect(ui), x, y, 6); }
+
+// A round tick box on a cover's top-left corner (select mode).
+void tickBox(Ui& ui, const Rect& cover, bool on) {
+  const Rect c{static_cast<int16_t>(cover.x + 4), static_cast<int16_t>(cover.y + 4), 28, 28};
+  ui.canvas().fill(c, Paint::solid(on ? Color::Black : Color::White), 14);
+  ui.canvas().stroke(c, Paint::solid(on ? Color::White : Color::Black), 2, 14);
+  if (on) {
+    // A check mark drawn as small steps.
+    for (int i = 0; i < 5; ++i) ui.fill(Rect{static_cast<int16_t>(c.x + 7 + i), static_cast<int16_t>(c.y + 13 + i), 3, 3}, Color::White);
+    for (int i = 0; i < 9; ++i) ui.fill(Rect{static_cast<int16_t>(c.x + 11 + i), static_cast<int16_t>(c.y + 17 - i), 3, 3}, Color::White);
+  }
+}
+
 void drawGrid(Ui& ui, const GridView& v) {
   header(ui, v.title, v.subtitle, true);
+  {
+    const Rect r = selectRect(ui);
+    ui.fill(Rect{static_cast<int16_t>(r.x - 10), r.y, static_cast<int16_t>(r.width + 10), r.height}, Color::White);
+    if (v.selectMode) {
+      ui.canvas().fill(r, Paint::solid(Color::Black), static_cast<uint8_t>(r.height / 2));
+    } else {
+      ui.canvas().stroke(r, Paint::solid(Color::Black), 2, static_cast<uint8_t>(r.height / 2));
+    }
+    ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - ui.lineHeight(FontSmall)) / 2), r.width, ui.lineHeight(FontSmall)},
+            v.selectMode ? "Done" : "Select", FontSmall, TextAlign::Center, v.selectMode);
+  }
   // Filter buttons.
   const int16_t gap = 8;
   const int16_t cw = static_cast<int16_t>((ui.width() - 44 - gap * (v.chipCount - 1)) / v.chipCount);
@@ -290,13 +324,27 @@ void drawGrid(Ui& ui, const GridView& v) {
                     static_cast<int16_t>(ui.lineHeight(FontSmall) * 2)},
                2, TextAlign::Center);
     if (i == v.selected) selectionFrame(ui, r);
+    if (v.selectMode) tickBox(ui, r, i < static_cast<int>(v.checked.size()) && v.checked[i] != 0);
   }
 
   char page[24] = "";
   if (n > kGridPerPage) {
     snprintf(page, sizeof(page), "page %d of %d", v.first / kGridPerPage + 1, (n + kGridPerPage - 1) / kGridPerPage);
   }
-  footer(ui, "Home: shelves   Swipe: more", page);
+  if (v.selectMode) {
+    if (v.checkedCount > 0) {
+      const Rect d = deleteRect(ui);
+      ui.canvas().fill(d, Paint::solid(Color::Black), static_cast<uint8_t>(d.height / 2));
+      char label[24];
+      snprintf(label, sizeof(label), "Delete (%d)", v.checkedCount);
+      ui.text(Rect{d.x, static_cast<int16_t>(d.y + (d.height - ui.lineHeight(FontUi)) / 2), d.width, ui.lineHeight(FontUi)},
+              label, FontUi, TextAlign::Center, true);
+    } else {
+      footer(ui, "Tap books to select them", page);
+    }
+  } else {
+    footer(ui, "Hold a book for options   Swipe: more", page);
+  }
 }
 
 int gridHit(const Ui& ui, const GridView& v, int16_t x, int16_t y) {
