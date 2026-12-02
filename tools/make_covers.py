@@ -69,7 +69,7 @@ def fetch(file_title):
     raise SystemExit("Wikimedia keeps rate-limiting; try again later")
 
 
-def prepare_art(path, crop, box_w, box_h, mode, gamma=1.0):
+def prepare_art(path, crop, box_w, box_h, mode, gamma=1.0, denoise=0):
     """Loads, crops, cleans and fits the illustration inside box_w x box_h (grayscale)."""
     img = Image.open(path)
     img = ImageOps.exif_transpose(img).convert("L")
@@ -87,6 +87,8 @@ def prepare_art(path, crop, box_w, box_h, mode, gamma=1.0):
     # Old paper is yellow-gray: push the paper to white.
     if mode == "line":
         img = img.point(lambda v: min(255, int(v * 1.12)))
+    if denoise:  # smooths cloth texture or paper grain before converting
+        img = img.filter(ImageFilter.MedianFilter(denoise))
     if gamma != 1.0:  # > 1 darkens the middle tones (pale pictures)
         img = img.point(lambda v: int(255 * (v / 255) ** gamma))
     scale = min(box_w / img.width, box_h / img.height)
@@ -123,9 +125,12 @@ def atkinson(img):
     return out
 
 
-def to_one_bit(img, mode, threshold):
+def to_one_bit(img, mode, threshold, despeckle=False):
     if mode == "line":
-        return img.point(lambda v: 255 if v >= threshold else 0).convert("1", dither=Image.NONE)
+        bw = img.point(lambda v: 255 if v >= threshold else 0)
+        if despeckle:  # drop single stray dots left by paper or cloth texture
+            bw = bw.filter(ImageFilter.MedianFilter(3))
+        return bw.convert("1", dither=Image.NONE)
     return atkinson(img)
 
 
@@ -182,9 +187,9 @@ def cover(book, scale):
     box = (s(36), y, w - s(36), credit_y - s(12))
     box_w, box_h = box[2] - box[0], box[3] - box[1]
     mode = book.get("mode", "line")
-    art = prepare_art(book["local"], book.get("crop"), box_w, box_h, mode, book.get("gamma", 1.0))
+    art = prepare_art(book["local"], book.get("crop"), box_w, box_h, mode, book.get("gamma", 1.0), book.get("denoise", 0))
     # At half size fine hatching merges into blobs, so it is dithered instead.
-    bits = to_one_bit(art, mode if scale >= 1 else "tone", book.get("threshold", 150))
+    bits = to_one_bit(art, mode if scale >= 1 else "tone", book.get("threshold", 150), book.get("despeckle", False))
     ax = box[0] + (box_w - bits.width) // 2
     ay = box[1] + (box_h - bits.height) // 2
     img = img.convert("1", dither=Image.NONE)

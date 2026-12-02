@@ -18,6 +18,7 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 | **0.4** | Home screen, reading settings (text size, margins, spacing, font, alignment), themed covers for the 30 built-in classics, faster book preparation |
 | **0.5** | Status bar (date, time, battery), reading stats on the home screen and a stats page, chapters and Go to %, tabbed reader menu (Text / Layout / Go to / Marks) with bookmarks, dark mode, sleep screen with your book's cover or /sleep.bmp |
 | **0.6** | Highlights, English hyphenation, random book picker, mark as finished with Reading / Finished / New filters, Origami Fold streak, 18 achievements, Beam Wi-Fi transfer (QR codes + PIN), clock set from your phone, Settings page |
+| **0.6.1** | New covers for the 30 built-in classics, made from the original public-domain illustrations of early editions (Tenniel, Paget, Denslow, Wyeth and more), sharp on the home screen and sleep screen |
 | Next | Dictionary, auto page turn, landscape, full TXT reader, bookshelf view, search, home-screen wallpaper |
 
 ## Controls (X4 Pro)

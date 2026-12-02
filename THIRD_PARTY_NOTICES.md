@@ -46,3 +46,11 @@ The firmware embeds bitmap versions of these fonts (generated into `src/fonts/`)
   `assets/fonts/LICENSE-Liberation.txt`.
 - **DejaVu Serif** (TXT text), Copyright Bitstream, Inc. and DejaVu changes in
   the public domain. Bitstream Vera Fonts license: https://dejavu-fonts.github.io/License.html
+
+## Cover illustrations
+
+The covers of the 30 built-in classics use illustrations, paintings and
+photographs from early editions of those books (1831-1912) that are in the
+public domain. Each cover names its artist; the full list with the Wikimedia
+Commons file for each is in `tools/cover_art.json`. The cover titles are set in
+Caladea (Apache License 2.0) and Inter (SIL Open Font License 1.1).

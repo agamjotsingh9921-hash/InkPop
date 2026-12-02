@@ -209,8 +209,15 @@
   "title": "The Time Machine",
   "author": "H. G. Wells",
   "file": "The Time Machine (Heinemann text) - front cover.jpg",
-  "short_credit": "From the cover of the 1895 first edition",
-  "mode": "tone"
+  "short_credit": "The sphinx from the 1895 first edition cover",
+  "mode": "line",
+  "crop": [
+   0.22,
+   0.37,
+   0.83,
+   0.6
+  ],
+  "threshold": 105
  },
  {
   "stem": "021_the_war_of_the_worlds",
@@ -239,8 +246,8 @@
   "stem": "023_flatland",
   "title": "Flatland",
   "author": "Edwin A. Abbott",
-  "file": "Flatland (first edition) wrapper - restored.png",
-  "short_credit": "From the cover of the 1884 edition",
+  "file": "Flatland (first edition) page 83.png",
+  "short_credit": "Figures from the 1884 first edition",
   "mode": "line"
  },
  {
@@ -272,15 +279,21 @@
   "title": "Walden",
   "author": "Henry David Thoreau",
   "file": "Title page of Henry D. Thoreau, Walden; or life in the woods, 1854, showing Thoreau's hut at Walden Pond, Massachusetts LCCN96517797.jpg",
-  "short_credit": "From the 1854 title page",
-  "mode": "line"
+  "short_credit": "Thoreau's cabin, from the 1854 title page",
+  "mode": "line",
+  "crop": [
+   0.1,
+   0.31,
+   0.9,
+   0.75
+  ]
  },
  {
   "stem": "028_the_scarlet_letter",
   "title": "The Scarlet Letter",
   "author": "Nathaniel Hawthorne",
-  "file": "Hester and Arthur Dimmesdale, Hugh Thomson - Scarlet Letter illustration.jpg",
-  "short_credit": "Illustration: Hugh Thomson, 1915",
+  "file": "Hester Prynne.jpg",
+  "short_credit": "Engraving: A. V. S. Anthony, 1878",
   "mode": "line"
  },
  {
@@ -289,7 +302,8 @@
   "author": "Jack London",
   "file": "The Call of the Wild (1903) p. 85 With the aurora borealis.jpg",
   "short_credit": "From the 1903 first edition",
-  "mode": "tone"
+  "mode": "tone",
+  "gamma": 0.6
  },
  {
   "stem": "030_heart_of_darkness",
