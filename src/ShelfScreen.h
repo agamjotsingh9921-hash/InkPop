@@ -25,7 +25,7 @@ struct Shelf {
 };
 
 constexpr int kShelfCovers = 4;     // covers per shelf (then the "All" tile)
-constexpr int kShelvesPerPage = 3;
+constexpr int kShelvesPerPage = 2;
 
 struct ShelvesView {
   const char* subtitle;  // e.g. "46 books"

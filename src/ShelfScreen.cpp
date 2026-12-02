@@ -10,15 +10,17 @@ constexpr int16_t kPad = 16;
 constexpr int16_t kPillY = kLibraryHeaderH + 4;
 constexpr int16_t kPillH = 42;
 constexpr int16_t kShelvesY = kPillY + kPillH + 12;
-constexpr int16_t kShelfH = 196;
+constexpr int16_t kShelfH = 262;
 constexpr int16_t kLabelH = 30;
-constexpr int16_t kCoverW = 84;
-constexpr int16_t kCoverH = 140;
+constexpr int16_t kCoverW = 96;
+constexpr int16_t kCoverH = 160;
+constexpr int16_t kAllW = 48;       // the slim "All" tile at the end of a shelf
+constexpr int16_t kTitleLines = 2;  // book title under each cover
 
 constexpr int16_t kGridCellW = 112;
 constexpr int16_t kGridCellH = 196;
-constexpr int16_t kGridCoverW = 96;
-constexpr int16_t kGridCoverH = 160;
+constexpr int16_t kGridCoverW = 84;
+constexpr int16_t kGridCoverH = 140;
 
 int pillCount(const ShelvesView& v) { return v.hasContinue ? 3 : 2; }
 
@@ -39,9 +41,37 @@ int16_t shelfY(const ShelvesView& v, int shelf) {
 }
 
 Rect tileRect(const ShelvesView& v, int shelf, int slot) {
-  const int16_t gap = static_cast<int16_t>((v.screenW - 2 * kPad - (kShelfCovers + 1) * kCoverW) / kShelfCovers);
+  const int16_t gap = static_cast<int16_t>((v.screenW - 2 * kPad - kShelfCovers * kCoverW - kAllW) / kShelfCovers);
   return Rect{static_cast<int16_t>(kPad + slot * (kCoverW + gap)), static_cast<int16_t>(shelfY(v, shelf) + kLabelH),
-              kCoverW, kCoverH};
+              slot == kShelfCovers ? kAllW : kCoverW, kCoverH};
+}
+
+// Draws a title in up to `maxLines` lines inside `area`, word-wrapped, ending
+// with "..." when it doesn't fit.
+void titleLines(Ui& ui, const char* title, Rect area, int maxLines, TextAlign align) {
+  String rest = title;
+  const int16_t lh = ui.lineHeight(FontSmall);
+  for (int line = 0; line < maxLines && rest.length() > 0; ++line) {
+    // Take as many words as fit.
+    int cut = static_cast<int>(rest.length());
+    while (cut > 0 && ui.textWidth(FontSmall, rest.substring(0, cut).c_str()) > area.width) {
+      const int space = rest.substring(0, cut).lastIndexOf(' ');
+      cut = space > 0 ? space : cut - 1;
+    }
+    if (cut <= 0) cut = 1;
+    String part = rest.substring(0, cut);
+    rest = rest.substring(cut);
+    rest.trim();
+    if (line == maxLines - 1 && rest.length() > 0) {
+      // Last line and text left over: shorten it and end with "...".
+      while (part.length() > 1 && ui.textWidth(FontSmall, (part + "...").c_str()) > area.width) {
+        part = part.substring(0, part.length() - 1);
+      }
+      part.trim();
+      part += "...";
+    }
+    ui.text(Rect{area.x, static_cast<int16_t>(area.y + line * lh), area.width, lh}, part.c_str(), FontSmall, align);
+  }
 }
 
 Rect gridCover(const GridView& v, int i) {
@@ -167,18 +197,25 @@ void drawShelves(Ui& ui, const ShelvesView& v) {
       drawCoverSmall(ui, book.path, book.title, book.author, r);
       ui.canvas().stroke(r, Paint::solid(Color::Black), 1);
       cornerTag(ui, r, book);
+      // The title under the shelf board.
+      titleLines(ui, book.title,
+                 Rect{static_cast<int16_t>(r.x - 2), static_cast<int16_t>(r.y + r.height + 14), static_cast<int16_t>(r.width + 4),
+                      static_cast<int16_t>(ui.lineHeight(FontSmall) * kTitleLines)},
+                 kTitleLines, TextAlign::Center);
       if (sel != nullptr && sel->kind == ShelfHitKind::Book && sel->shelf == s && sel->book == b) selectionFrame(ui, r);
     }
     // The "All" tile at the end of the shelf.
     const Rect all = tileRect(v, s, kShelfCovers);
     ui.canvas().stroke(all, Paint::solid(Color::Black), 2, 8);
-    const int16_t lh = ui.lineHeight(FontUi);
-    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 - lh - 4), all.width, lh}, "All", FontUi,
-            TextAlign::Center);
+    const int16_t sh = ui.lineHeight(FontSmall);
     char n[16];
-    snprintf(n, sizeof(n), "%d  >", shelf.total);
-    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 + 4), all.width, ui.lineHeight(FontSmall)}, n,
-            FontSmall, TextAlign::Center);
+    snprintf(n, sizeof(n), "%d", shelf.total);
+    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 - sh * 3 / 2), all.width, sh}, "All", FontSmall,
+            TextAlign::Center);
+    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 - sh / 2), all.width, sh}, n, FontSmall,
+            TextAlign::Center);
+    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 + sh / 2), all.width, sh}, ">", FontSmall,
+            TextAlign::Center);
     if (sel != nullptr && sel->kind == ShelfHitKind::All && sel->shelf == s) selectionFrame(ui, all);
 
     // The shelf board: a solid edge with a dotted shadow under it.
@@ -247,25 +284,11 @@ void drawGrid(Ui& ui, const GridView& v) {
     const Rect r = gridCover(v, i);
     drawCoverSmall(ui, b.path, b.title, b.author, r);
     ui.canvas().stroke(r, Paint::solid(Color::Black), 1);
-    char status[12];
-    if (b.done) {
-      snprintf(status, sizeof(status), "Done");
-    } else if (b.percent >= 0) {
-      snprintf(status, sizeof(status), "%d%%", b.percent);
-    } else {
-      snprintf(status, sizeof(status), "New");
-    }
-    const int16_t sy = static_cast<int16_t>(r.y + r.height + 6);
-    if (b.percent >= 0 && !b.done) {
-      // A thin progress bar with the percent beside it.
-      const Rect bar{r.x, static_cast<int16_t>(sy + 5), static_cast<int16_t>(r.width - 40), 6};
-      ui.canvas().stroke(bar, Paint::solid(Color::Black), 1, 3);
-      const int16_t f = static_cast<int16_t>(bar.width * b.percent / 100);
-      if (f > 0) ui.fill(Rect{bar.x, bar.y, f, bar.height}, Color::Black);
-      ui.text(Rect{r.x, sy, r.width, ui.lineHeight(FontSmall)}, status, FontSmall, TextAlign::Right);
-    } else {
-      ui.text(Rect{r.x, sy, r.width, ui.lineHeight(FontSmall)}, status, FontSmall, TextAlign::Center);
-    }
+    cornerTag(ui, r, b);  // "42%" or "Done" on the cover
+    titleLines(ui, b.title,
+               Rect{static_cast<int16_t>(r.x - 10), static_cast<int16_t>(r.y + r.height + 6), static_cast<int16_t>(r.width + 20),
+                    static_cast<int16_t>(ui.lineHeight(FontSmall) * 2)},
+               2, TextAlign::Center);
     if (i == v.selected) selectionFrame(ui, r);
   }
 
@@ -281,7 +304,7 @@ int gridHit(const Ui& ui, const GridView& v, int16_t x, int16_t y) {
   const int n = static_cast<int>(v.books.size());
   for (int i = v.first; i < n && i < v.first + kGridPerPage; ++i) {
     const Rect r = gridCover(v, i);
-    if (x >= r.x - 6 && x < r.x + r.width + 6 && y >= r.y - 4 && y < r.y + r.height + 26) return i;
+    if (x >= r.x - 10 && x < r.x + r.width + 10 && y >= r.y - 4 && y < r.y + r.height + 48) return i;
   }
   return -1;
 }

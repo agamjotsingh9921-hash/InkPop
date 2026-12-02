@@ -78,7 +78,7 @@ class Ui {
 };
 
 // Height of the status bar at the top of every screen.
-constexpr int16_t kStatusBarH = 26;
+constexpr int16_t kStatusBarH = 30;
 
 // The footer under a book page: title on the left; page info, percent and a
 // progress ring on the right.

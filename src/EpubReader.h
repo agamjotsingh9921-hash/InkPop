@@ -157,6 +157,13 @@ class EpubReader {
   const BuiltinCover* builtin_ = nullptr;  // InkPop's design for a shipped classic
   String path_;
   bool onCover_ = false;             // showing the cover page
+  // Where each chapter starts in the book, by size (bytes of its text file),
+  // so progress counts long chapters for more than title pages: spineStart_[s]
+  // is the size of all chapters before s; the last entry is the whole book.
+  std::vector<uint32_t> spineStart_;
+  void measureChapters();
+  // How far through the current chapter the page ends (0..65536).
+  uint32_t chapterFraction() const;
 
   struct PageWord {
     int16_t x, top, w, h;

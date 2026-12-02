@@ -54,7 +54,9 @@ void Ui::drawStatusBar(bool inverted) {
   const int16_t lh = lineHeight(FontSmall);
   const Rect bar{0, 0, w, kStatusBarH};
   fill(bar, inverted ? Color::Black : Color::White);
-  const Rect row{14, static_cast<int16_t>((kStatusBarH - lh) / 2 + 1), static_cast<int16_t>(w - 28), lh};
+  // Kept well inside the edges: the device's frame covers the outermost pixels.
+  constexpr int16_t kInset = 24;
+  const Rect row{kInset, static_cast<int16_t>((kStatusBarH - lh) / 2 + 4), static_cast<int16_t>(w - 2 * kInset), lh};
   Date d;
   if (clock::now(&d)) {
     char date[16], time[16];
