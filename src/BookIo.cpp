@@ -336,8 +336,13 @@ bool importCrossInkPosition(const char* bookPath, CrossInkPosition* out) {
 
 void* allocLarge(size_t bytes) {
 #if defined(ESP_PLATFORM)
+  // PSRAM when the reader has it (X4 Pro, X4 Classic), else ordinary RAM (X3).
   void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (p == nullptr) Serial.printf("[inkpop] PSRAM allocation of %u bytes failed\n", static_cast<unsigned>(bytes));
+  if (p == nullptr) p = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
+  if (p == nullptr) {
+    Serial.printf("[inkpop] allocation of %u bytes failed (largest free block %u)\n", static_cast<unsigned>(bytes),
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+  }
   return p;
 #else
   return malloc(bytes);

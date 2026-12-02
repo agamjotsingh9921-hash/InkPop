@@ -34,6 +34,7 @@ struct ShelvesView {
   int firstShelf = 0;  // first shelf on screen
   int selected = -1;   // target chosen with the buttons (see shelfTargets), -1 = none
   const char* emptyHint = nullptr;
+  int16_t screenW = 480;  // set from the screen (528 on the X3)
 };
 
 enum class ShelfHitKind : uint8_t { None, Continue, Pick, Beam, Book, All };

@@ -1,6 +1,6 @@
 # InkPop
 
-Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
+Firmware for Xteink pocket e-readers (X4 Pro, X4 Classic, X3), written from scratch.
 
 > Status: **1.0, first full release.** Bookshelves, Home screen with reading stats and the Origami
 > Fold streak, achievements, highlights, Beam Wi-Fi transfer, library filters and a
@@ -20,6 +20,7 @@ Firmware for the Xteink X4 Pro pocket e-reader, written from scratch.
 | **0.6** | Highlights, English hyphenation, random book picker, mark as finished with Reading / Finished / New filters, Origami Fold streak, 18 achievements, Beam Wi-Fi transfer (QR codes + PIN), clock set from your phone, Settings page |
 | **0.6.1** | New covers for the 30 built-in classics, made from the original public-domain illustrations of early editions (Tenniel, Paget, Denslow, Wyeth and more), sharp on the home screen and sleep screen |
 | **1.0** | Bookshelves: each folder is its own shelf of covers (your pushed books and the built-in classics stay separate), a cover grid inside each folder with filters, real covers fetched automatically for books you haven't opened yet; the text list is still in Settings |
+| **1.1** | Support for the X4 Classic (all controls on its eight buttons) and the X3 ("InkPop Lite": the same app fitted into the X3's smaller memory and 528x792 screen); Dark mode in Settings |
 | Next | Dictionary, auto page turn, landscape, full TXT reader, bookshelf view, search, home-screen wallpaper |
 
 ## Controls (X4 Pro)
@@ -41,11 +42,11 @@ Books are found in the SD card's top folder and one level of subfolders.
 The first time an EPUB chapter opens, InkPop lays it out and saves the pages in
 a hidden `.inkpop` folder on the card, so later page turns are quick.
 
-## Install (X4 Pro only)
+## Install
 
 Open <https://agamjotsingh9921-hash.github.io/inkpop-site/#install> in Chrome or
-Edge on a computer, connect the X4 Pro with a USB-C data cable, choose X4 Pro and
-click **Install InkPop**. Settings and books on the SD card are kept.
+Edge on a computer, connect the reader with a USB-C data cable, choose your model
+and click **Install InkPop**. Settings and books on the SD card are kept.
 
 Only flash the build made for your exact model.
 
@@ -56,7 +57,9 @@ Requires [PlatformIO](https://platformio.org/).
 ```bash
 git clone --recursive https://github.com/agamjotsingh9921-hash/inkpop
 cd inkpop
-pio run -e x4pro           # output: .pio/build/x4pro/firmware.bin
+pio run -e x4pro           # X4 Pro     -> .pio/build/x4pro/firmware.bin
+pio run -e x4classic       # X4 Classic -> .pio/build/x4classic/firmware.bin
+pio run -e x3              # X3         -> .pio/build/x3/firmware.bin
 ```
 
 The splash images in `src/generated/` are produced by `tools/make_screens.py`

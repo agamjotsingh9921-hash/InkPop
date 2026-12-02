@@ -49,7 +49,11 @@ using inkpop::TextAlign;
 
 // Book layout and rendering need more stack than Arduino's default. Must be at
 // global scope so it overrides the framework's default.
+#if INKPOP_LITE
+SET_LOOP_TASK_STACK_SIZE(20 * 1024);  // X3: RAM is tight
+#else
 SET_LOOP_TASK_STACK_SIZE(32 * 1024);
+#endif
 
 namespace {
 
@@ -299,6 +303,7 @@ inkpop::ShelvesView shelvesView() {
   snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
   v.subtitle = subtitle;
   v.hasContinue = lastBookIndex >= 0;
+  v.screenW = ui.width();
   v.emptyHint = library.books().empty() ? "No books yet - tap Beam books" : nullptr;
   shelfBookIndex.clear();
   for (const inkpop::Folder& f : library.folders()) {
@@ -1248,7 +1253,15 @@ void setup() {
   Serial.begin(115200);
   Serial.printf("[inkpop] InkPop %s starting\n", INKPOP_VERSION);
 
+#if FREEINK_DEVICE_X3
+  // X3: confirm the board and pick the display chip of this production run
+  // (UC8253 or the newer UC8279d), then put the display in X3 mode.
+  freeink::selectXteinkDevice();
+  display.setDisplayX3();
+  const bool promoted = false;
+#else
   const bool promoted = freeink::applyXteinkDisplayController();
+#endif
   display.begin();
   Serial.printf("[inkpop] display controller: %s%s\n",
                 display.getControllerName() ? display.getControllerName() : "unknown", promoted ? " (detected)" : "");
@@ -1262,6 +1275,7 @@ void setup() {
     Serial.println("[inkpop] no framebuffer");
     return;
   }
+  inkpop::EpubReader::setPageSize(ui.width(), ui.height());  // 480x800, or 528x792 on the X3
   inkpop::clock::begin();
   {
     Preferences prefs;

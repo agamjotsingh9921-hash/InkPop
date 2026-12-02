@@ -21,7 +21,11 @@ class SdBookSource : public freeink::book::BookSource {
  private:
   // Book data is read through a 32 KB window: the engine asks for many small
   // pieces in a row, and one large SD read is much faster than many tiny ones.
+#if INKPOP_LITE
+  static constexpr uint32_t kWindow = 4 * 1024;  // X3: little RAM
+#else
   static constexpr uint32_t kWindow = 32 * 1024;
+#endif
   FsFile file_;
   uint64_t size_ = 0;
   uint8_t* window_ = nullptr;  // PSRAM, allocated once
@@ -50,7 +54,11 @@ class SdCacheStorage : public freeink::book::CacheStorage {
   bool flushWrite();
 
   // Page caches are written through a 32 KB buffer for the same reason.
+#if INKPOP_LITE
+  static constexpr uint32_t kWriteBuffer = 4 * 1024;
+#else
   static constexpr uint32_t kWriteBuffer = 32 * 1024;
+#endif
   uint8_t* writeBuf_ = nullptr;  // PSRAM, allocated once
   uint32_t writeLen_ = 0;
   char folder_[64] = {0};

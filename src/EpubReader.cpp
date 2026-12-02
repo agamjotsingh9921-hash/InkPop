@@ -31,17 +31,42 @@ uint32_t bookId(const char* path, uint64_t size) {
 
 bool EpubReader::begin() {
   if (ready_) return true;
-  void* bookMem = allocLarge(kBookArena);
-  void* scratchMem = allocLarge(kScratchArena);
-  void* indexMem = allocLarge(kIndexArena);
-  if (bookMem == nullptr || scratchMem == nullptr || indexMem == nullptr) {
+  mem_[0] = allocLarge(kBookArena);
+  mem_[1] = allocLarge(kScratchArena);
+  mem_[2] = allocLarge(kIndexArena);
+  if (mem_[0] == nullptr || mem_[1] == nullptr || mem_[2] == nullptr) {
     Serial.println("[inkpop] not enough memory for the EPUB engine");
+    release();
     return false;
   }
-  bookArena_.init(bookMem, kBookArena);
-  scratch_.init(scratchMem, kScratchArena);
-  indexArena_.init(indexMem, kIndexArena);
+  bookArena_.init(mem_[0], kBookArena);
+  scratch_.init(mem_[1], kScratchArena);
+  indexArena_.init(mem_[2], kIndexArena);
 
+#if INKPOP_LITE
+  // Regular and italic serif; both chains use them (no separate sans).
+  const FaceStyle styles[2] = {FaceStyle::Regular, FaceStyle::Italic};
+  const uint8_t flags[2] = {freeink::font::StyleNone, freeink::font::StyleItalic};
+  fonts_[0] = freeink::book::FontChain();
+  fonts_[1] = freeink::book::FontChain();
+  for (int k = 0; k < kFaces; ++k) {
+    const uint8_t* data = nullptr;
+    uint32_t len = 0;
+    mem_[3 + k] = allocLarge(kGlyphArena);
+    if (mem_[3 + k] == nullptr || !bookFace(styles[k], false, &data, &len)) {
+      release();
+      return false;
+    }
+    glyphArenas_[k].init(mem_[3 + k], kGlyphArena);
+    faces_[k] = freeink::book::TtfFont();
+    if (!faces_[k].init(data, len, glyphArenas_[k])) {
+      release();
+      return false;
+    }
+    fonts_[0].add(&faces_[k], flags[k]);
+    fonts_[1].add(&faces_[k], flags[k]);
+  }
+#else
   const FaceStyle styles[4] = {FaceStyle::Regular, FaceStyle::Bold, FaceStyle::Italic, FaceStyle::BoldItalic};
   const uint8_t flags[4] = {freeink::font::StyleNone, freeink::font::StyleBold, freeink::font::StyleItalic,
                             static_cast<uint8_t>(freeink::font::StyleBold | freeink::font::StyleItalic)};
@@ -50,12 +75,12 @@ bool EpubReader::begin() {
       const int k = f * 4 + i;
       const uint8_t* data = nullptr;
       uint32_t len = 0;
-      void* mem = allocLarge(kGlyphArena);
-      if (mem == nullptr || !bookFace(styles[i], f == 1, &data, &len)) {
+      mem_[3 + k] = allocLarge(kGlyphArena);
+      if (mem_[3 + k] == nullptr || !bookFace(styles[i], f == 1, &data, &len)) {
         Serial.printf("[inkpop] book font %d unavailable\n", k);
         return false;
       }
-      glyphArenas_[k].init(mem, kGlyphArena);
+      glyphArenas_[k].init(mem_[3 + k], kGlyphArena);
       if (!faces_[k].init(data, len, glyphArenas_[k])) {
         Serial.printf("[inkpop] book font %d failed to load\n", k);
         return false;
@@ -63,9 +88,10 @@ bool EpubReader::begin() {
       fonts_[f].add(&faces_[k], flags[i]);
     }
   }
+#endif
 
-  params_.pageWidth = 480;  // portrait, as the reader is held
-  params_.pageHeight = 800;
+  params_.pageWidth = pageW_;  // portrait, as the reader is held
+  params_.pageHeight = pageH_;
   params_.marginTop = kMarginTop;
   params_.marginBottom = kFooterH + 8;
   if (!hyphenator_.init(k_HyphenEnUs, k_HyphenEnUs_size)) Serial.println("[inkpop] hyphenation patterns unusable");
@@ -221,6 +247,17 @@ void EpubReader::close() {
   onCover_ = false;
   coverHref_ = nullptr;
   builtin_ = nullptr;
+#if INKPOP_LITE
+  release();  // X3: give the memory back between books
+#endif
+}
+
+void EpubReader::release() {
+  for (void*& m : mem_) {
+    if (m != nullptr) freeLarge(m);
+    m = nullptr;
+  }
+  ready_ = false;
 }
 
 bool EpubReader::layoutChapter(size_t spine) {

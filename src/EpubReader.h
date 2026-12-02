@@ -26,7 +26,12 @@ class EpubReader {
   // `percent` goes 0..100.
   using BusyCallback = void (*)(const char* message, int percent);
 
-  bool begin();  // once at startup: allocates memory and loads the fonts
+  bool begin();  // allocates memory and loads the fonts (again after release on the X3)
+  // Page size in portrait pixels (the screen's size); call before begin().
+  static void setPageSize(int16_t w, int16_t h) {
+    pageW_ = w;
+    pageH_ = h;
+  }
   // Text size, margins, spacing, font and alignment for books opened after
   // this call (reopen the current book to apply them to it).
   void setSettings(const ReadingSettings& settings);
@@ -97,12 +102,34 @@ class EpubReader {
   // Working memory (PSRAM). Sizes follow the engine's guidance: the book
   // arena holds the ZIP catalog and table of contents, the scratch arena is
   // reused by layout and rendering, the glyph arena caches rasterized letters.
+#if INKPOP_LITE
+  // X3 (no PSRAM, ~200 KB free): small budgets, regular and italic faces only
+  // (bold is drawn by the engine), and everything is freed while no book is
+  // open so Wi-Fi (Beam) has room.
+#ifndef INKPOP_LITE_BOOK_KB  // overridable for memory tests
+#define INKPOP_LITE_BOOK_KB 32
+#endif
+#ifndef INKPOP_LITE_SCRATCH_KB
+#define INKPOP_LITE_SCRATCH_KB 104
+#endif
+  static constexpr size_t kBookArena = INKPOP_LITE_BOOK_KB * 1024;
+  static constexpr size_t kScratchArena = INKPOP_LITE_SCRATCH_KB * 1024;
+  static constexpr size_t kIndexArena = 8 * 1024;
+  static constexpr size_t kGlyphArena = 12 * 1024;  // per face (smaller font tables, see platformio.ini)
+  static constexpr int kFaces = 2;
+#else
   static constexpr size_t kBookArena = 512 * 1024;
   static constexpr size_t kScratchArena = 512 * 1024;
   static constexpr size_t kIndexArena = 128 * 1024;
   static constexpr size_t kGlyphArena = 96 * 1024;  // per face
+  static constexpr int kFaces = 8;
+#endif
+  void release();  // frees the working memory (X3, between books)
+  void* mem_[3 + 8] = {};
 
   bool ready_ = false;
+  static inline int16_t pageW_ = 480;
+  static inline int16_t pageH_ = 800;
   bool open_ = false;
   String title_;
   BusyCallback busy_ = nullptr;

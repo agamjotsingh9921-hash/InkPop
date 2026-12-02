@@ -107,7 +107,11 @@ bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
   if (cover == nullptr) return false;
   // The half-size picture was made from the original artwork, so it is much
   // sharper than shrinking the full one here.
+#if INKPOP_LITE
+  const bool small = true;  // X3: the full picture needs 48 KB, too much while a book is open
+#else
   const bool small = area.width <= kBuiltinSmallW && area.height <= kBuiltinSmallH;
+#endif
   const int32_t srcW = small ? kBuiltinSmallW : kBuiltinCoverW;
   const int32_t srcH = small ? kBuiltinSmallH : kBuiltinCoverH;
   uint8_t* bits = unpackBuiltin(cover, small);
@@ -196,7 +200,9 @@ void saveThumbFromScreen(Ui& ui, const char* bookPath) {
   static constexpr uint8_t kBayer[2][2] = {{0, 2}, {3, 1}};
   for (int16_t y = 0; y < kThumbH; ++y) {
     for (int16_t x = 0; x < kThumbW; ++x) {
-      const int16_t sx = static_cast<int16_t>(x * 2), sy = static_cast<int16_t>(y * 2);
+      // Sample the matching 2x2 spot of the screen (any screen size).
+      const int16_t sx = static_cast<int16_t>(x * (ui.width() - 1) / kThumbW);
+      const int16_t sy = static_cast<int16_t>(y * (ui.height() - 1) / kThumbH);
       const int black = getPixel(ui, sx, sy) + getPixel(ui, sx + 1, sy) + getPixel(ui, sx, sy + 1) +
                         getPixel(ui, sx + 1, sy + 1);
       if (black > kBayer[y % 2][x % 2]) bits[y * (kThumbW / 8) + x / 8] &= static_cast<uint8_t>(~(0x80 >> (x % 8)));

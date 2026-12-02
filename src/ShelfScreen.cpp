@@ -39,7 +39,7 @@ int16_t shelfY(const ShelvesView& v, int shelf) {
 }
 
 Rect tileRect(const ShelvesView& v, int shelf, int slot) {
-  const int16_t gap = static_cast<int16_t>((480 - 2 * kPad - (kShelfCovers + 1) * kCoverW) / kShelfCovers);
+  const int16_t gap = static_cast<int16_t>((v.screenW - 2 * kPad - (kShelfCovers + 1) * kCoverW) / kShelfCovers);
   return Rect{static_cast<int16_t>(kPad + slot * (kCoverW + gap)), static_cast<int16_t>(shelfY(v, shelf) + kLabelH),
               kCoverW, kCoverH};
 }

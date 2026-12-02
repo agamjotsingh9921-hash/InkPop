@@ -44,7 +44,7 @@ def splash():
     d = ImageDraw.Draw(im)
     im.paste(logo(340), ((W - 340) // 2, 150))
     centered(d, 560, "Your pocket e-reader, but more fun.", font("Medium", 22))
-    centered(d, 720, "version 1.0", font("Regular", 18))
+    centered(d, 720, "version 1.1", font("Regular", 18))
     return im
 
 
