@@ -48,6 +48,13 @@ class Ui {
   // Push the framebuffer to the panel. Every Nth fast refresh is promoted to a
   // full refresh to clear e-ink ghosting.
   void present(bool forceFull = false);
+  // Starts a quick refresh and returns right away (the panel finishes on its
+  // own); for things that follow a finger. busy() is true until it's done.
+  void presentAsync() {
+    display_.displayBufferAsync(EInkDisplay::FAST_REFRESH);
+    ++fastRefreshes_;
+  }
+  bool busy() { return display_.refreshBusy(); }
 
   // The status bar across the top: date, time and battery. The battery text
   // comes from a function the app provides (nullptr = hide it).

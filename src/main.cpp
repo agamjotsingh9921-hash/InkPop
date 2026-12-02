@@ -911,7 +911,7 @@ bool shadeShowsBook() { return screen == Screen::Reader && (epub.isOpen() || rea
 
 // `under`: also redraw the screen below the shade (not needed while a bar is
 // dragged: the shade covers its own area, so only it is drawn again).
-void showShade(bool under = true) {
+void showShade(bool under = true, bool async = false) {
   shadeOpen = true;
   if (under) drawScreenUnderShade();
   inkpop::ShadeInfo info;
@@ -938,7 +938,11 @@ void showShade(bool under = true) {
     info.pageLine = pageLine;
   }
   inkpop::drawLightShade(ui, light, info);
-  ui.present();
+  if (async) {
+    ui.presentAsync();
+  } else {
+    ui.present();
+  }
 }
 
 void setDarkMode(bool on) {
@@ -1632,6 +1636,14 @@ void loop() {
         t.hit = menuDrag;
         t.value = inkpop::menuSliderValue(ui, menuDrag, ui.touchToCanvas(hx, hy).x);
         applyMenuHit(t);
+        // Follow the finger: redraw the menu (it covers its own area) as soon
+        // as the panel is free, refreshing in the background.
+        static int menuDrawnValue = -1;
+        if (t.value != menuDrawnValue && !ui.busy()) {
+          menuDrawnValue = t.value;
+          inkpop::drawReaderMenu(ui, menu);
+          ui.presentAsync();
+        }
       } else {
         menuDrag = MenuHit::None;  // finger lifted: show the new value
         showMenu();
@@ -1654,7 +1666,6 @@ void loop() {
     // Dragging a bar: the light follows the finger right away, the bar and
     // its number are redrawn a few times a second, and the setting is saved
     // once the finger lifts.
-    static unsigned long shadeDrawnAt = 0;
     static int shadeDrawnValue = -1;
     float px = 0, py = 0;
     if (input.wasTouchPressedAt(px, py)) {
@@ -1682,14 +1693,16 @@ void loop() {
             light.setWarmth(v, false);
           }
         }
-        if (dragValue != shadeDrawnValue && millis() - shadeDrawnAt > 200) {
+        // Redraw the bar as soon as the panel is free; the refresh runs in
+        // the background so the finger keeps being followed meanwhile.
+        if (dragValue != shadeDrawnValue && !ui.busy()) {
           shadeDrawnValue = dragValue;
-          shadeDrawnAt = millis();
-          showShade(false);
+          showShade(false, true);
         }
       } else {
         // Finger lifted (this also covers a plain tap on a bar).
         dragging = inkpop::ShadeHit::None;
+        shadeDrawnValue = -1;
         light.save();
         showShade();
       }
