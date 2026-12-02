@@ -12,6 +12,7 @@ struct DeviceSettings {
   bool statusBar = true;      // clock and battery at the top while reading
   bool coverSleep = true;     // sleep screen: book cover (else InkPop art)
   bool clock24 = false;       // 24-hour clock
+  bool listLibrary = false;   // library as a text list (else bookshelves)
 
   void load();
   void save() const;

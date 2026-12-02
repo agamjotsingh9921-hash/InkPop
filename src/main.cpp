@@ -29,6 +29,7 @@
 #include "Origami.h"
 #include "PickScreen.h"
 #include "SettingsScreen.h"
+#include "ShelfScreen.h"
 #include "Library.h"
 #include "Light.h"
 #include "ReaderMenu.h"
@@ -247,7 +248,99 @@ int listCount() {
   return static_cast<int>(shownBooks().size());
 }
 
+// ------------------------------------------------------------ bookshelves
+
+bool shelvesMode() { return !device.listLibrary && library.cardOk(); }
+int shelfFirst = 0;  // first shelf on screen
+int shelfSel = -1;   // button selection among the shelf targets
+int gridFirst = 0;   // first book on screen inside a folder
+int gridSel = -1;
+std::vector<std::vector<int>> shelfBookIndex;  // library index of each cover on each shelf
+
+// Books of a folder in shelf order: being read (furthest first), then new, then finished.
+std::vector<int> shelfOrder(const inkpop::Folder& f) {
+  std::vector<int> reading, fresh, done;
+  for (const int i : f.books) {
+    if (isFinished(i)) done.push_back(i);
+    else if (isStarted(i)) reading.push_back(i);
+    else fresh.push_back(i);
+  }
+  std::stable_sort(reading.begin(), reading.end(), [](int a, int b) { return bookPercent[a] > bookPercent[b]; });
+  reading.insert(reading.end(), fresh.begin(), fresh.end());
+  reading.insert(reading.end(), done.begin(), done.end());
+  return reading;
+}
+
+// Title and author for a cover; keeps the strings alive until the next call.
+inkpop::ShelfBook shelfBook(int i, std::vector<String>& keep) {
+  const Book& b = library.books()[i];
+  inkpop::BookCard card;
+  String author;
+  if (inkpop::loadBookCard(b.path.c_str(), &card)) author = card.author;
+  else if (const inkpop::BuiltinCover* c = inkpop::builtinCoverFor(b.path.c_str())) author = inkpop::builtinCoverAuthor(c);
+  keep.push_back(author);
+  return inkpop::ShelfBook{b.path.c_str(), b.title.c_str(), keep.back().c_str(), isStarted(i) ? bookPercent[i] : -1,
+                           isFinished(i)};
+}
+
+inkpop::ShelvesView shelvesView() {
+  static char subtitle[24];
+  static std::vector<String> keep;
+  keep.clear();
+  keep.reserve(library.folders().size() * inkpop::kShelfCovers + 1);
+  inkpop::ShelvesView v;
+  snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
+  v.subtitle = subtitle;
+  v.hasContinue = lastBookIndex >= 0;
+  v.emptyHint = library.books().empty() ? "No books yet - tap Beam books" : nullptr;
+  shelfBookIndex.clear();
+  for (const inkpop::Folder& f : library.folders()) {
+    inkpop::Shelf shelf{f.name.c_str(), static_cast<int>(f.books.size()), {}};
+    std::vector<int> order = shelfOrder(f);
+    if (order.size() > static_cast<size_t>(inkpop::kShelfCovers)) order.resize(inkpop::kShelfCovers);
+    for (const int i : order) shelf.books.push_back(shelfBook(i, keep));
+    shelfBookIndex.push_back(order);
+    v.shelves.push_back(shelf);
+  }
+  if (shelfFirst >= static_cast<int>(v.shelves.size())) shelfFirst = 0;
+  v.firstShelf = shelfFirst;
+  v.selected = shelfSel;
+  return v;
+}
+
+inkpop::GridView gridView() {
+  static char subtitle[24];
+  static std::vector<String> keep;
+  keep.clear();
+  const inkpop::Folder& f = library.folders()[openFolder];
+  std::vector<int> shown = shownBooks();
+  keep.reserve(shown.size());
+  inkpop::GridView v;
+  v.title = f.name.c_str();
+  snprintf(subtitle, sizeof(subtitle), f.books.size() == 1 ? "%u book" : "%u books", static_cast<unsigned>(f.books.size()));
+  v.subtitle = subtitle;
+  v.chips = kFilterNames;
+  v.chipCount = FilterCount;
+  v.chipSelected = bookFilter;
+  for (const int i : shown) v.books.push_back(shelfBook(i, keep));
+  static const char* const kEmpty[FilterCount] = {"This folder is empty", "No books in progress here",
+                                                  "No finished books here yet", "You've started every book here"};
+  v.empty = kEmpty[bookFilter];
+  if (gridFirst >= static_cast<int>(v.books.size())) gridFirst = 0;
+  v.first = gridFirst;
+  v.selected = gridSel;
+  return v;
+}
+
 void drawLibrary() {
+  if (shelvesMode()) {
+    if (inFolderList()) {
+      inkpop::drawShelves(ui, shelvesView());
+    } else {
+      inkpop::drawGrid(ui, gridView());
+    }
+    return;
+  }
   std::vector<inkpop::ListRow> rows;
   inkpop::ListView view{};
   char subtitle[24];
@@ -638,6 +731,90 @@ void showPick(bool another) {
   screen = Screen::Pick;
   drawPick();
   ui.present(true);
+}
+
+// What a shelf target does when chosen.
+void openShelfTarget(const inkpop::ShelfHit& hit) {
+  switch (hit.kind) {
+    case inkpop::ShelfHitKind::Continue:
+      if (lastBookIndex >= 0) openBook(library.books()[lastBookIndex]);
+      break;
+    case inkpop::ShelfHitKind::Pick: showPick(true); break;
+    case inkpop::ShelfHitKind::Beam: showBeam(); break;
+    case inkpop::ShelfHitKind::Book:
+      if (hit.shelf >= 0 && hit.shelf < static_cast<int>(shelfBookIndex.size()) && hit.book >= 0 &&
+          hit.book < static_cast<int>(shelfBookIndex[hit.shelf].size())) {
+        openBook(library.books()[shelfBookIndex[hit.shelf][hit.book]]);
+      }
+      break;
+    case inkpop::ShelfHitKind::All:
+      openFolder = hit.shelf;
+      gridFirst = 0;
+      gridSel = -1;
+      showLibrary();
+      break;
+    default: break;
+  }
+}
+
+// Library input while it shows bookshelves. Returns after handling.
+void shelvesInput(bool left, bool right, bool power, bool home, bool tapped, const freeink::ui::Point& tap, bool swipeUp,
+                  bool swipeDown) {
+  if (inFolderList()) {
+    inkpop::ShelvesView v = shelvesView();
+    const std::vector<inkpop::ShelfHit> targets = inkpop::shelfTargets(v);
+    const int shelves = static_cast<int>(v.shelves.size());
+    if (home) {
+      showHome();
+    } else if (tapped) {
+      const inkpop::ShelfHit hit = inkpop::shelvesHit(ui, v, tap.x, tap.y);
+      if (hit.kind != inkpop::ShelfHitKind::None) openShelfTarget(hit);
+    } else if ((left || right) && !targets.empty()) {
+      const int n = static_cast<int>(targets.size());
+      shelfSel = shelfSel < 0 ? (right ? 0 : n - 1) : (shelfSel + (right ? 1 : -1) + n) % n;
+      showLibrary();
+    } else if (power && !targets.empty()) {
+      openShelfTarget(targets[shelfSel < 0 ? 0 : shelfSel]);
+    } else if (swipeUp && shelfFirst + inkpop::kShelvesPerPage < shelves) {
+      shelfFirst += inkpop::kShelvesPerPage;
+      shelfSel = -1;
+      showLibrary();
+    } else if (swipeDown && shelfFirst > 0) {
+      shelfFirst = shelfFirst > inkpop::kShelvesPerPage ? shelfFirst - inkpop::kShelvesPerPage : 0;
+      shelfSel = -1;
+      showLibrary();
+    }
+    return;
+  }
+  // Inside a folder: the grid of covers.
+  const std::vector<int> shown = shownBooks();
+  const int n = static_cast<int>(shown.size());
+  if (home || (tapped && tap.y < kLibraryHeaderH && tap.x < inkpop::kBackButtonW)) {
+    openFolder = -1;
+    showLibrary();
+  } else if (tapped && inkpop::chipAt(ui, FilterCount, tap.x, tap.y) >= 0) {
+    bookFilter = inkpop::chipAt(ui, FilterCount, tap.x, tap.y);
+    gridFirst = 0;
+    gridSel = -1;
+    showLibrary();
+  } else if (tapped) {
+    const int i = inkpop::gridHit(ui, gridView(), tap.x, tap.y);
+    if (i >= 0 && i < n) openBook(library.books()[shown[i]]);
+  } else if ((left || right) && n > 0) {
+    gridSel = gridSel < 0 ? gridFirst : (gridSel + (right ? 1 : -1) + n) % n;
+    gridFirst = gridSel / inkpop::kGridPerPage * inkpop::kGridPerPage;
+    showLibrary();
+  } else if (power && n > 0) {
+    openBook(library.books()[shown[gridSel < 0 ? gridFirst : gridSel]]);
+  } else if (swipeUp && gridFirst + inkpop::kGridPerPage < n) {
+    gridFirst += inkpop::kGridPerPage;
+    gridSel = -1;
+    showLibrary();
+  } else if (swipeDown && gridFirst > 0) {
+    gridFirst -= inkpop::kGridPerPage;
+    gridSel = -1;
+    showLibrary();
+  }
 }
 
 // Opens the selected folder or book.
@@ -1097,8 +1274,40 @@ void setup() {
   showHome(true);
 }
 
+// While the bookshelves are open and nothing is touched, saves the real
+// covers of books that were never opened (a few at a time), then redraws.
+size_t coverScan = 0;
+std::vector<uint8_t> coverTried;
+void makeMissingCovers() {
+  if (screen != Screen::Library || !shelvesMode() || menuOpen || shadeOpen || epub.isOpen()) return;
+  if (millis() - lastActivity < 1500) return;
+  const auto& books = library.books();
+  if (coverTried.size() != books.size()) {
+    coverTried.assign(books.size(), 0);
+    coverScan = 0;
+  }
+  int made = 0;
+  while (coverScan < books.size() && made < 4) {
+    const size_t i = coverScan++;
+    const Book& b = books[i];
+    if (coverTried[i] || b.format != BookFormat::Epub || inkpop::hasThumb(b.path.c_str()) ||
+        inkpop::builtinCoverFor(b.path.c_str()) != nullptr) {
+      continue;
+    }
+    coverTried[i] = 1;
+    if (epub.makeThumbFor(b.path.c_str(), ui)) ++made;
+    input.update();
+    if (input.isTouchPressed() || input.wasAnyPressed()) break;  // the reader wants the screen back
+  }
+  if (made > 0) {
+    drawLibrary();
+    ui.present();
+  }
+}
+
 void loop() {
   input.update();
+  makeMissingCovers();
 
   if (input.isPressed(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() >= kSleepHoldMs) {
     goToSleep();
@@ -1296,6 +1505,11 @@ void loop() {
 
   switch (screen) {
     case Screen::Library:
+      if (shelvesMode()) {
+        shelvesInput(left, right, power || input.wasPressed(InputManager::BTN_CONFIRM), home, tapped, tap,
+                     swiped && swipeEnd.y < swipeStart.y - 60, swiped && swipeEnd.y > swipeStart.y + 60);
+        break;
+      }
       if (left) {
         moveSelection(-1);
       } else if (right) {

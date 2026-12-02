@@ -693,6 +693,27 @@ String EpubReader::author() const {
   return String(builtinCoverAuthor(builtin_));
 }
 
+bool EpubReader::makeThumbFor(const char* path, Ui& ui) {
+  if (open_) return false;
+  close();
+  if (!ready_ && !begin()) return false;
+  path_ = path;
+  title_ = "";
+  if (!source_.open(path)) return false;
+  bookArena_.reset();
+  scratch_.reset();
+  if (book_.open(source_, bookArena_, scratch_) != BookStatus::Ok) {
+    source_.close();
+    return false;
+  }
+  title_ = book_.metadata().title;
+  findCover();
+  builtin_ = coverHref_ == nullptr ? builtinCoverFor(path) : nullptr;
+  makeThumb(ui);
+  close();
+  return true;
+}
+
 void EpubReader::makeThumb(Ui& ui) {
   if (builtin_ != nullptr) {
     forgetThumb(path_.c_str());  // the built-in picture is drawn directly (sharper)

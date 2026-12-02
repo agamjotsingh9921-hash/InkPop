@@ -13,6 +13,7 @@ void DeviceSettings::load() {
   statusBar = p.getBool("stBar", statusBar);
   coverSleep = p.getBool("stCoverSl", coverSleep);
   clock24 = p.getBool("st24h", clock24);
+  listLibrary = p.getBool("stList", listLibrary);
   p.end();
   if (sleepChoice >= kSleepChoices) sleepChoice = 1;
   if (refreshChoice >= kRefreshChoices) refreshChoice = 2;
@@ -27,6 +28,7 @@ void DeviceSettings::save() const {
   p.putBool("stBar", statusBar);
   p.putBool("stCoverSl", coverSleep);
   p.putBool("st24h", clock24);
+  p.putBool("stList", listLibrary);
   p.end();
 }
 

@@ -1,0 +1,288 @@
+#include "ShelfScreen.h"
+
+#include "Covers.h"
+#include "LibraryScreen.h"
+
+namespace inkpop {
+namespace {
+
+constexpr int16_t kPad = 16;
+constexpr int16_t kPillY = kLibraryHeaderH + 4;
+constexpr int16_t kPillH = 42;
+constexpr int16_t kShelvesY = kPillY + kPillH + 12;
+constexpr int16_t kShelfH = 196;
+constexpr int16_t kLabelH = 30;
+constexpr int16_t kCoverW = 84;
+constexpr int16_t kCoverH = 140;
+
+constexpr int16_t kGridCellW = 112;
+constexpr int16_t kGridCellH = 196;
+constexpr int16_t kGridCoverW = 96;
+constexpr int16_t kGridCoverH = 160;
+
+int pillCount(const ShelvesView& v) { return v.hasContinue ? 3 : 2; }
+
+Rect pillRect(const Ui& ui, const ShelvesView& v, int i) {
+  const int n = pillCount(v);
+  const int16_t gap = 10;
+  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - gap * (n - 1)) / n);
+  return Rect{static_cast<int16_t>(kPad + i * (w + gap)), kPillY, w, kPillH};
+}
+
+ShelfHitKind pillKind(const ShelvesView& v, int i) {
+  if (!v.hasContinue) ++i;
+  return i == 0 ? ShelfHitKind::Continue : (i == 1 ? ShelfHitKind::Pick : ShelfHitKind::Beam);
+}
+
+int16_t shelfY(const ShelvesView& v, int shelf) {
+  return static_cast<int16_t>(kShelvesY + (shelf - v.firstShelf) * kShelfH);
+}
+
+Rect tileRect(const ShelvesView& v, int shelf, int slot) {
+  const int16_t gap = static_cast<int16_t>((480 - 2 * kPad - (kShelfCovers + 1) * kCoverW) / kShelfCovers);
+  return Rect{static_cast<int16_t>(kPad + slot * (kCoverW + gap)), static_cast<int16_t>(shelfY(v, shelf) + kLabelH),
+              kCoverW, kCoverH};
+}
+
+Rect gridCover(const GridView& v, int i) {
+  const int k = i - v.first;
+  const int16_t x = static_cast<int16_t>(kPad + (k % 4) * kGridCellW + (kGridCellW - kGridCoverW) / 2);
+  const int16_t y = static_cast<int16_t>(listTop(true) + 6 + (k / 4) * kGridCellH);
+  return Rect{x, y, kGridCoverW, kGridCoverH};
+}
+
+bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 4) {
+  return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
+}
+
+void pill(Ui& ui, const Rect& r, const char* label, bool filled) {
+  if (filled) {
+    ui.canvas().fill(r, Paint::solid(Color::Black), static_cast<uint8_t>(r.height / 2));
+  } else {
+    ui.canvas().stroke(r, Paint::solid(Color::Black), 2, static_cast<uint8_t>(r.height / 2));
+  }
+  const int16_t lh = ui.lineHeight(FontSmall);
+  ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - lh) / 2), r.width, lh}, label, FontSmall, TextAlign::Center,
+          filled);
+}
+
+// A small black tab on the cover's bottom-right corner: "42%" or "Done".
+void cornerTag(Ui& ui, const Rect& cover, const ShelfBook& b) {
+  if (b.percent < 0 && !b.done) return;
+  char text[8];
+  if (b.done) {
+    snprintf(text, sizeof(text), "Done");
+  } else {
+    snprintf(text, sizeof(text), "%d%%", b.percent);
+  }
+  const int16_t w = static_cast<int16_t>(ui.textWidth(FontSmall, text) + 10);
+  const int16_t h = static_cast<int16_t>(ui.lineHeight(FontSmall) + 4);
+  const Rect tag{static_cast<int16_t>(cover.x + cover.width - w), static_cast<int16_t>(cover.y + cover.height - h), w, h};
+  ui.fill(tag, Color::Black);
+  ui.text(Rect{tag.x, static_cast<int16_t>(tag.y + 2), tag.width, ui.lineHeight(FontSmall)}, text, FontSmall,
+          TextAlign::Center, true);
+}
+
+void selectionFrame(Ui& ui, const Rect& r) {
+  ui.canvas().stroke(Rect{static_cast<int16_t>(r.x - 5), static_cast<int16_t>(r.y - 5), static_cast<int16_t>(r.width + 10),
+                          static_cast<int16_t>(r.height + 10)},
+                     Paint::solid(Color::Black), 3, 6);
+}
+
+void header(Ui& ui, const char* title, const char* subtitle, bool backArrow) {
+  ui.clear();
+  ui.drawStatusBar();
+  const int16_t w = ui.width();
+  constexpr int16_t kTitleY = kStatusBarH + 22;
+  int16_t x = 22;
+  if (backArrow) {
+    ui.text(Rect{x, kTitleY, 30, ui.lineHeight(FontTitle)}, "<", FontTitle);
+    x = static_cast<int16_t>(x + 30);
+  }
+  ui.text(Rect{x, kTitleY, static_cast<int16_t>(w - x - 22), ui.lineHeight(FontTitle)}, title, FontTitle);
+  const int16_t titleW = ui.textWidth(FontTitle, title);
+  if (subtitle != nullptr && x + titleW + 14 < w - 80) {
+    ui.text(Rect{static_cast<int16_t>(x + titleW + 14), static_cast<int16_t>(kTitleY + 12),
+                 static_cast<int16_t>(w - 22 - (x + titleW + 14)), ui.lineHeight(FontSmall)},
+            subtitle, FontSmall);
+  }
+  ui.hline(22, kLibraryHeaderH - 6, static_cast<int16_t>(w - 44), 2);
+}
+
+void footer(Ui& ui, const char* hint, const char* page) {
+  const int16_t fy = static_cast<int16_t>(ui.height() - kLibraryFooterH + 10);
+  const int16_t fh = ui.lineHeight(FontSmall);
+  const int16_t pageW = ui.textWidth(FontSmall, page);
+  ui.text(Rect{22, fy, static_cast<int16_t>(ui.width() - 44 - pageW - 12), fh}, hint, FontSmall);
+  ui.text(Rect{22, fy, static_cast<int16_t>(ui.width() - 44), fh}, page, FontSmall, TextAlign::Right);
+}
+
+}  // namespace
+
+std::vector<ShelfHit> shelfTargets(const ShelvesView& v) {
+  std::vector<ShelfHit> out;
+  for (int i = 0; i < pillCount(v); ++i) out.push_back(ShelfHit{pillKind(v, i), -1, -1});
+  const int last = v.firstShelf + kShelvesPerPage;
+  for (int s = v.firstShelf; s < last && s < static_cast<int>(v.shelves.size()); ++s) {
+    for (int b = 0; b < static_cast<int>(v.shelves[s].books.size()); ++b) out.push_back(ShelfHit{ShelfHitKind::Book, s, b});
+    out.push_back(ShelfHit{ShelfHitKind::All, s, -1});
+  }
+  return out;
+}
+
+void drawShelves(Ui& ui, const ShelvesView& v) {
+  header(ui, "Library", v.subtitle, false);
+  const std::vector<ShelfHit> targets = shelfTargets(v);
+  const ShelfHit* sel = v.selected >= 0 && v.selected < static_cast<int>(targets.size()) ? &targets[v.selected] : nullptr;
+
+  static const char* const kPillLabels[3] = {"Continue", "Surprise me", "Beam books"};
+  for (int i = 0; i < pillCount(v); ++i) {
+    const ShelfHitKind k = pillKind(v, i);
+    const bool on = sel != nullptr && sel->kind == k;
+    pill(ui, pillRect(ui, v, i), kPillLabels[static_cast<int>(k) - 1], k == ShelfHitKind::Continue || on);
+    if (on && k == ShelfHitKind::Continue) selectionFrame(ui, pillRect(ui, v, i));
+  }
+
+  if (v.shelves.empty() && v.emptyHint != nullptr) {
+    ui.text(Rect{kPad, static_cast<int16_t>(kShelvesY + 120), static_cast<int16_t>(ui.width() - 2 * kPad),
+                 ui.lineHeight(FontUi)},
+            v.emptyHint, FontUi, TextAlign::Center);
+  }
+
+  const int last = v.firstShelf + kShelvesPerPage;
+  for (int s = v.firstShelf; s < last && s < static_cast<int>(v.shelves.size()); ++s) {
+    const Shelf& shelf = v.shelves[s];
+    const int16_t y = shelfY(v, s);
+    // Label: the folder's name and how many books it holds.
+    ui.text(Rect{kPad, static_cast<int16_t>(y + 2), static_cast<int16_t>(ui.width() - 2 * kPad - 90), ui.lineHeight(FontUi)},
+            shelf.name, FontUi);
+    char count[24];
+    snprintf(count, sizeof(count), shelf.total == 1 ? "1 book" : "%d books", shelf.total);
+    ui.text(Rect{kPad, static_cast<int16_t>(y + 6), static_cast<int16_t>(ui.width() - 2 * kPad), ui.lineHeight(FontSmall)},
+            count, FontSmall, TextAlign::Right);
+
+    for (int b = 0; b < static_cast<int>(shelf.books.size()) && b < kShelfCovers; ++b) {
+      const Rect r = tileRect(v, s, b);
+      const ShelfBook& book = shelf.books[b];
+      drawCoverSmall(ui, book.path, book.title, book.author, r);
+      ui.canvas().stroke(r, Paint::solid(Color::Black), 1);
+      cornerTag(ui, r, book);
+      if (sel != nullptr && sel->kind == ShelfHitKind::Book && sel->shelf == s && sel->book == b) selectionFrame(ui, r);
+    }
+    // The "All" tile at the end of the shelf.
+    const Rect all = tileRect(v, s, kShelfCovers);
+    ui.canvas().stroke(all, Paint::solid(Color::Black), 2, 8);
+    const int16_t lh = ui.lineHeight(FontUi);
+    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 - lh - 4), all.width, lh}, "All", FontUi,
+            TextAlign::Center);
+    char n[16];
+    snprintf(n, sizeof(n), "%d  >", shelf.total);
+    ui.text(Rect{all.x, static_cast<int16_t>(all.y + all.height / 2 + 4), all.width, ui.lineHeight(FontSmall)}, n,
+            FontSmall, TextAlign::Center);
+    if (sel != nullptr && sel->kind == ShelfHitKind::All && sel->shelf == s) selectionFrame(ui, all);
+
+    // The shelf board: a solid edge with a dotted shadow under it.
+    const int16_t boardY = static_cast<int16_t>(y + kLabelH + kCoverH + 2);
+    ui.fill(Rect{static_cast<int16_t>(kPad - 6), boardY, static_cast<int16_t>(ui.width() - 2 * kPad + 12), 5}, Color::Black);
+    for (int16_t yy = static_cast<int16_t>(boardY + 5); yy < boardY + 11; ++yy) {
+      for (int16_t xx = static_cast<int16_t>(kPad - 2 + (yy % 2)); xx < ui.width() - kPad + 2; xx += 2) {
+        ui.fill(Rect{xx, yy, 1, 1}, Color::Black);
+      }
+    }
+  }
+
+  char page[24] = "";
+  const int shelves = static_cast<int>(v.shelves.size());
+  if (shelves > kShelvesPerPage) {
+    const int pages = (shelves + kShelvesPerPage - 1) / kShelvesPerPage;
+    snprintf(page, sizeof(page), "page %d of %d", v.firstShelf / kShelvesPerPage + 1, pages);
+  }
+  footer(ui, shelves > kShelvesPerPage ? "Tap a book   Swipe: more shelves" : "Tap a book   All: the whole shelf", page);
+}
+
+ShelfHit shelvesHit(const Ui& ui, const ShelvesView& v, int16_t x, int16_t y) {
+  for (int i = 0; i < pillCount(v); ++i) {
+    if (inside(pillRect(ui, v, i), x, y)) return ShelfHit{pillKind(v, i), -1, -1};
+  }
+  const int last = v.firstShelf + kShelvesPerPage;
+  for (int s = v.firstShelf; s < last && s < static_cast<int>(v.shelves.size()); ++s) {
+    for (int b = 0; b < static_cast<int>(v.shelves[s].books.size()) && b < kShelfCovers; ++b) {
+      if (inside(tileRect(v, s, b), x, y)) return ShelfHit{ShelfHitKind::Book, s, b};
+    }
+    if (inside(tileRect(v, s, kShelfCovers), x, y)) return ShelfHit{ShelfHitKind::All, s, -1};
+    // Tapping the shelf's name opens it too.
+    const int16_t sy = shelfY(v, s);
+    if (y >= sy && y < sy + kLabelH) return ShelfHit{ShelfHitKind::All, s, -1};
+  }
+  return ShelfHit{};
+}
+
+void drawGrid(Ui& ui, const GridView& v) {
+  header(ui, v.title, v.subtitle, true);
+  // Filter buttons.
+  const int16_t gap = 8;
+  const int16_t cw = static_cast<int16_t>((ui.width() - 44 - gap * (v.chipCount - 1)) / v.chipCount);
+  for (int i = 0; i < v.chipCount; ++i) {
+    const Rect r{static_cast<int16_t>(22 + i * (cw + gap)), static_cast<int16_t>(kLibraryHeaderH + 4), cw, 38};
+    const bool on = i == v.chipSelected;
+    if (on) {
+      ui.canvas().fill(r, Paint::solid(Color::Black), static_cast<uint8_t>(r.height / 2));
+    } else {
+      ui.canvas().stroke(r, Paint::solid(Color::Black), 1, static_cast<uint8_t>(r.height / 2));
+    }
+    ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - ui.lineHeight(FontSmall)) / 2), r.width,
+                 ui.lineHeight(FontSmall)},
+            v.chips[i], FontSmall, TextAlign::Center, on);
+  }
+
+  const int n = static_cast<int>(v.books.size());
+  if (n == 0 && v.empty != nullptr) {
+    ui.text(Rect{kPad, static_cast<int16_t>(listTop(true) + 120), static_cast<int16_t>(ui.width() - 2 * kPad),
+                 ui.lineHeight(FontUi)},
+            v.empty, FontUi, TextAlign::Center);
+  }
+  for (int i = v.first; i < n && i < v.first + kGridPerPage; ++i) {
+    const ShelfBook& b = v.books[i];
+    const Rect r = gridCover(v, i);
+    drawCoverSmall(ui, b.path, b.title, b.author, r);
+    ui.canvas().stroke(r, Paint::solid(Color::Black), 1);
+    char status[12];
+    if (b.done) {
+      snprintf(status, sizeof(status), "Done");
+    } else if (b.percent >= 0) {
+      snprintf(status, sizeof(status), "%d%%", b.percent);
+    } else {
+      snprintf(status, sizeof(status), "New");
+    }
+    const int16_t sy = static_cast<int16_t>(r.y + r.height + 6);
+    if (b.percent >= 0 && !b.done) {
+      // A thin progress bar with the percent beside it.
+      const Rect bar{r.x, static_cast<int16_t>(sy + 5), static_cast<int16_t>(r.width - 40), 6};
+      ui.canvas().stroke(bar, Paint::solid(Color::Black), 1, 3);
+      const int16_t f = static_cast<int16_t>(bar.width * b.percent / 100);
+      if (f > 0) ui.fill(Rect{bar.x, bar.y, f, bar.height}, Color::Black);
+      ui.text(Rect{r.x, sy, r.width, ui.lineHeight(FontSmall)}, status, FontSmall, TextAlign::Right);
+    } else {
+      ui.text(Rect{r.x, sy, r.width, ui.lineHeight(FontSmall)}, status, FontSmall, TextAlign::Center);
+    }
+    if (i == v.selected) selectionFrame(ui, r);
+  }
+
+  char page[24] = "";
+  if (n > kGridPerPage) {
+    snprintf(page, sizeof(page), "page %d of %d", v.first / kGridPerPage + 1, (n + kGridPerPage - 1) / kGridPerPage);
+  }
+  footer(ui, "Home: shelves   Swipe: more", page);
+}
+
+int gridHit(const Ui& ui, const GridView& v, int16_t x, int16_t y) {
+  (void)ui;
+  const int n = static_cast<int>(v.books.size());
+  for (int i = v.first; i < n && i < v.first + kGridPerPage; ++i) {
+    const Rect r = gridCover(v, i);
+    if (x >= r.x - 6 && x < r.x + r.width + 6 && y >= r.y - 4 && y < r.y + r.height + 26) return i;
+  }
+  return -1;
+}
+
+}  // namespace inkpop

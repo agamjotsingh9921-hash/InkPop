@@ -79,6 +79,10 @@ class EpubReader {
   // Draws the cover into the framebuffer and saves it as the home-screen
   // thumbnail (the caller redraws the screen afterwards).
   void makeThumb(Ui& ui);
+  // Saves the cover thumbnail of a book that isn't open, without preparing
+  // its pages (for the bookshelves). Draws into the framebuffer: redraw the
+  // screen afterwards. False if the book couldn't be read.
+  bool makeThumbFor(const char* path, Ui& ui);
 
  private:
   bool loadChapter(size_t spine);    // opens a chapter's page cache (laying it out if needed)

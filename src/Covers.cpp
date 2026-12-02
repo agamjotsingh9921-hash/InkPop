@@ -75,6 +75,34 @@ uint8_t* unpackBuiltin(const BuiltinCover* cover, bool small) {
   return bits;
 }
 
+// Shrinks a 1-bit picture into `dst`: each destination pixel takes the share
+// of black in its source box, turned back into black/white with a 4x4
+// ordered pattern so grays stay gray instead of breaking up.
+void blitShrunk(Ui& ui, const uint8_t* bits, int32_t srcW, int32_t srcH, Rect dst) {
+  static constexpr uint8_t kBayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const int32_t rowBytes = srcW / 8;
+  for (int32_t y = 0; y < dst.height; ++y) {
+    const int32_t sy0 = y * srcH / dst.height;
+    int32_t sy1 = (y + 1) * srcH / dst.height;
+    if (sy1 <= sy0) sy1 = sy0 + 1;
+    for (int32_t x = 0; x < dst.width; ++x) {
+      const int32_t sx0 = x * srcW / dst.width;
+      int32_t sx1 = (x + 1) * srcW / dst.width;
+      if (sx1 <= sx0) sx1 = sx0 + 1;
+      int32_t black = 0, total = 0;
+      for (int32_t sy = sy0; sy < sy1; ++sy) {
+        const uint8_t* row = bits + sy * rowBytes;
+        for (int32_t sx = sx0; sx < sx1; ++sx) {
+          black += (row[sx / 8] & (0x80 >> (sx % 8))) ? 0 : 1;
+          ++total;
+        }
+      }
+      const bool ink = black * 16 > kBayer4[y % 4][x % 4] * total + total / 2;
+      setPixel(ui, static_cast<int16_t>(dst.x + x), static_cast<int16_t>(dst.y + y), ink);
+    }
+  }
+}
+
 bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
   if (cover == nullptr) return false;
   // The half-size picture was made from the original artwork, so it is much
@@ -92,6 +120,11 @@ bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
   }
   const int16_t x0 = static_cast<int16_t>(area.x + (area.width - w) / 2);
   const int16_t y0 = static_cast<int16_t>(area.y + (area.height - h) / 2);
+  if (w < srcW * 3 / 4) {  // much smaller: average instead of skipping pixels
+    blitShrunk(ui, bits, srcW, srcH, Rect{x0, y0, static_cast<int16_t>(w), static_cast<int16_t>(h)});
+    freeLarge(bits);
+    return true;
+  }
   const int32_t rowBytes = srcW / 8;
   for (int32_t y = 0; y < h; ++y) {
     const int32_t sy = y * srcH / h;
@@ -108,6 +141,24 @@ bool drawBuiltinCover(Ui& ui, const BuiltinCover* cover, Rect area) {
 
 void drawPlainCover(Ui& ui, Rect area, const char* title, const char* author) {
   ui.fill(area, Color::White);
+  if (area.width < 160) {
+    // Shelf size: a thin double frame, a dark band and the title in small type.
+    ui.canvas().stroke(area, Paint::solid(Color::Black), 2);
+    ui.canvas().stroke(Rect{static_cast<int16_t>(area.x + 4), static_cast<int16_t>(area.y + 4),
+                            static_cast<int16_t>(area.width - 8), static_cast<int16_t>(area.height - 8)},
+                       Paint::solid(Color::Black), 1);
+    ui.fill(Rect{static_cast<int16_t>(area.x + 4), static_cast<int16_t>(area.y + area.height - 26),
+                 static_cast<int16_t>(area.width - 8), 18},
+            Color::Black);
+    TextStyle style;
+    style.font = FontSmall;
+    style.align = TextAlign::Center;
+    style.maxLines = 5;
+    ui.canvas().text(Rect{static_cast<int16_t>(area.x + 8), static_cast<int16_t>(area.y + 14),
+                          static_cast<int16_t>(area.width - 16), static_cast<int16_t>(area.height - 48)},
+                     title, style);
+    return;
+  }
   const int16_t inset = static_cast<int16_t>(area.width / 16);
   const Rect frame{static_cast<int16_t>(area.x + inset), static_cast<int16_t>(area.y + inset),
                    static_cast<int16_t>(area.width - 2 * inset), static_cast<int16_t>(area.height - 2 * inset)};
@@ -204,6 +255,30 @@ bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y) {
   }
   freeLarge(bits);
   return true;
+}
+
+void drawCoverSmall(Ui& ui, const char* bookPath, const char* title, const char* author, Rect area) {
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_RDONLY);
+  if (f) {
+    uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
+    if (bits != nullptr) {
+      const int n = f.read(bits, kThumbBytes);
+      f.close();
+      if (n == static_cast<int>(kThumbBytes)) {
+        blitShrunk(ui, bits, kThumbW, kThumbH, area);
+        freeLarge(bits);
+        return;
+      }
+      freeLarge(bits);
+    } else {
+      f.close();
+    }
+  }
+  const BuiltinCover* builtin = builtinCoverFor(bookPath);
+  if (builtin != nullptr && drawBuiltinCover(ui, builtin, area)) return;
+  drawPlainCover(ui, area, title, author);
 }
 
 bool drawThumbFullScreen(Ui& ui, const char* bookPath) {

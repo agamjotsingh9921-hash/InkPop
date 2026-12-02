@@ -14,7 +14,7 @@ struct SettingsInfo {
 
 void drawSettingsScreen(Ui& ui, const DeviceSettings& s, const SettingsInfo& info, int selectedRow);
 
-constexpr int kSettingsRows = 6;
+constexpr int kSettingsRows = 7;
 struct SettingsTap {
   int row = -1;     // -1 = none
   int option = -1;  // which choice in the row

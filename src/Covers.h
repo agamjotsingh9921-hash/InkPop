@@ -38,6 +38,11 @@ bool hasThumb(const char* bookPath);
 // Draws the saved thumbnail at (x, y); false if there is none.
 bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y);
 
+// Draws a book's cover shrunk into `area` (bookshelves): its saved thumbnail,
+// else its built-in cover, else a plain title cover. Shades of gray in the
+// shrunk picture are kept with a fine dot pattern.
+void drawCoverSmall(Ui& ui, const char* bookPath, const char* title, const char* author, Rect area);
+
 // Draws the saved thumbnail at double size, filling the screen (sleep screen).
 bool drawThumbFullScreen(Ui& ui, const char* bookPath);
 

@@ -4,7 +4,7 @@ namespace inkpop {
 namespace {
 constexpr int16_t kPad = 22;
 constexpr int16_t kTop = kStatusBarH + 70;
-constexpr int16_t kRowH = 86;
+constexpr int16_t kRowH = 78;
 constexpr int16_t kSegH = 40;
 
 struct Row {
@@ -19,6 +19,7 @@ const Row kRows[kSettingsRows] = {
     {"Clock & battery while reading", 2, {"Show", "Hide"}},
     {"Sleep screen", 2, {"Book cover", "InkPop art"}},
     {"Clock", 2, {"12-hour", "24-hour"}},
+    {"Library view", 2, {"Bookshelves", "List"}},
 };
 
 int current(const DeviceSettings& s, int row) {
@@ -29,6 +30,7 @@ int current(const DeviceSettings& s, int row) {
     case 3: return s.statusBar ? 0 : 1;
     case 4: return s.coverSleep ? 0 : 1;
     case 5: return s.clock24 ? 1 : 0;
+    case 6: return s.listLibrary ? 1 : 0;
   }
   return 0;
 }
@@ -115,6 +117,7 @@ void applySetting(DeviceSettings& s, int row, int option) {
     case 3: s.statusBar = option == 0; break;
     case 4: s.coverSleep = option == 0; break;
     case 5: s.clock24 = option == 1; break;
+    case 6: s.listLibrary = option == 1; break;
   }
 }
 
