@@ -4,7 +4,7 @@ namespace inkpop {
 namespace {
 constexpr int16_t kPad = 22;
 constexpr int16_t kTop = kStatusBarH + 70;
-constexpr int16_t kRowH = 78;
+constexpr int16_t kRowH = 70;
 constexpr int16_t kSegH = 40;
 
 struct Row {
@@ -20,6 +20,7 @@ const Row kRows[kSettingsRows] = {
     {"Sleep screen", 2, {"Book cover", "InkPop art"}},
     {"Clock", 2, {"12-hour", "24-hour"}},
     {"Library view", 2, {"Bookshelves", "List"}},
+    {"Dark mode", 2, {"Off", "On"}},
 };
 
 int current(const DeviceSettings& s, int row) {
@@ -31,6 +32,7 @@ int current(const DeviceSettings& s, int row) {
     case 4: return s.coverSleep ? 0 : 1;
     case 5: return s.clock24 ? 1 : 0;
     case 6: return s.listLibrary ? 1 : 0;
+    case 7: return s.dark ? 1 : 0;
   }
   return 0;
 }
@@ -39,7 +41,7 @@ Rect segRect(const Ui& ui, int row, int i) {
   const int n = kRows[row].count;
   const int16_t total = static_cast<int16_t>(ui.width() - 2 * kPad);
   const int16_t w = static_cast<int16_t>(total / n);
-  return Rect{static_cast<int16_t>(kPad + i * w), static_cast<int16_t>(kTop + row * kRowH + 32),
+  return Rect{static_cast<int16_t>(kPad + i * w), static_cast<int16_t>(kTop + row * kRowH + 29),
               static_cast<int16_t>(i == n - 1 ? total - w * (n - 1) : w), kSegH};
 }
 }  // namespace
@@ -118,6 +120,7 @@ void applySetting(DeviceSettings& s, int row, int option) {
     case 4: s.coverSleep = option == 0; break;
     case 5: s.clock24 = option == 1; break;
     case 6: s.listLibrary = option == 1; break;
+    case 7: s.dark = option == 1; break;
   }
 }
 

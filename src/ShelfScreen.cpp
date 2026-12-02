@@ -233,6 +233,7 @@ void drawGrid(Ui& ui, const GridView& v) {
     ui.text(Rect{r.x, static_cast<int16_t>(r.y + (r.height - ui.lineHeight(FontSmall)) / 2), r.width,
                  ui.lineHeight(FontSmall)},
             v.chips[i], FontSmall, TextAlign::Center, on);
+    if (i == v.chipFocus) selectionFrame(ui, r);
   }
 
   const int n = static_cast<int>(v.books.size());

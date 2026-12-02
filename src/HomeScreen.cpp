@@ -32,6 +32,12 @@ Rect settingsRect(const Ui& ui, bool hasBook) {
   return Rect{x, lib.y, static_cast<int16_t>(ui.width() - kPad - x), lib.height};
 }
 
+void focusFrame(Ui& ui, const Rect& r) {
+  ui.canvas().stroke(Rect{static_cast<int16_t>(r.x - 5), static_cast<int16_t>(r.y - 5), static_cast<int16_t>(r.width + 10),
+                          static_cast<int16_t>(r.height + 10)},
+                     Paint::solid(Color::Black), 3, 12);
+}
+
 bool inside(const Rect& r, int16_t x, int16_t y) {
   return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
@@ -112,6 +118,7 @@ void drawHome(Ui& ui, const HomeView& view) {
             "Pick a book to start reading", FontSmall, TextAlign::Center);
     button(ui, libraryRect(ui, false), "Open library", true);
     button(ui, settingsRect(ui, false), "Settings", false);
+    if (view.focus >= 0) focusFrame(ui, view.focus == 0 ? libraryRect(ui, false) : settingsRect(ui, false));
     return;
   }
 
@@ -152,6 +159,18 @@ void drawHome(Ui& ui, const HomeView& view) {
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);
   button(ui, settingsRect(ui, true), "Settings", false);
+  if (view.focus >= 0) {
+    const Rect targets[4] = {continueRect(ui), libraryRect(ui, true), settingsRect(ui, true), statsRect(ui)};
+    focusFrame(ui, targets[view.focus > 3 ? 0 : view.focus]);
+  }
+}
+
+int homeFocusCount(bool hasBook) { return hasBook ? 4 : 2; }
+
+HomeHit homeFocusHit(bool hasBook, int focus) {
+  if (!hasBook) return focus == 0 ? HomeHit::Library : HomeHit::Settings;
+  static const HomeHit kOrder[4] = {HomeHit::Continue, HomeHit::Library, HomeHit::Settings, HomeHit::Stats};
+  return kOrder[focus < 0 || focus > 3 ? 0 : focus];
 }
 
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y) {

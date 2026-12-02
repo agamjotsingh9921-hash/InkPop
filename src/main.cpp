@@ -107,6 +107,13 @@ const char* const kFilterNames[FilterCount] = {"All", "Reading", "Finished", "Ne
 int bookFilter = FilterAll;
 int pickIndex = -1;  // book shown on the random-pick screen
 inkpop::DeviceSettings device;  // the Settings page
+void setDarkMode(bool on);
+// Readers without a touchscreen (X4 Classic) are driven by buttons alone:
+// screens then show a focus frame that the keys move.
+bool buttonsOnly() { return !input.hasTouch(); }
+int homeFocus = 0;        // buttons-only home screen
+bool gridChipMode = false; // buttons-only: the focus is on the filter buttons
+int hlCursor = 0;         // buttons-only highlighting: the word under the cursor
 int settingsRow = 0;            // row moved with the buttons
 Screen settingsFrom = Screen::Home;  // where Settings goes back to
 int achievementsPage = 0;
@@ -328,7 +335,8 @@ inkpop::GridView gridView() {
   v.empty = kEmpty[bookFilter];
   if (gridFirst >= static_cast<int>(v.books.size())) gridFirst = 0;
   v.first = gridFirst;
-  v.selected = gridSel;
+  v.selected = gridChipMode ? -1 : gridSel;
+  v.chipFocus = gridChipMode ? bookFilter : -1;
   return v;
 }
 
@@ -451,6 +459,7 @@ bool hasCurrentBook() { return lastBookIndex >= 0; }
 
 inkpop::HomeView homeView() {
   inkpop::HomeView view{};
+  view.focus = buttonsOnly() ? homeFocus : -1;
   if (hasCurrentBook()) {
     const Book& b = library.books()[lastBookIndex];
     view.bookPath = b.path.c_str();
@@ -630,6 +639,12 @@ void changeSetting(int row, int option, int delta) {
   device.save();
   applyDeviceSettings();
   settingsRow = row;
+  if (row == 7 && device.dark != darkMode) {
+    setDarkMode(device.dark);  // the whole screen flips: full refresh
+    drawSettings();
+    ui.present(true);
+    return;
+  }
   drawSettings();
   ui.present();
 }
@@ -921,6 +936,7 @@ void showShade() {
 
 void setDarkMode(bool on) {
   darkMode = on;
+  device.dark = on;
   display.setInverted(on);
   Preferences prefs;
   if (prefs.begin("inkpop", false)) {
@@ -945,6 +961,8 @@ void openMenu() {
   menu.marks = &marks;
   menu.finished = isFinished(lastBookIndex);
   menu.highlightCount = static_cast<int>(highlights.size());
+  menu.showFocus = buttonsOnly();
+  menu.focus = 0;
   showMenu();
 }
 
@@ -1015,13 +1033,21 @@ Rect hlButton(int i) {  // 0 = Cancel, 1 = Save
 }
 
 void showHighlighting() {
-  epub.setSelection(hlFirst, hlStep == 3 ? hlLast : (hlStep == 2 ? hlFirst : -1));
+  if (buttonsOnly()) {
+    // A word cursor: the start word alone, then the start up to the cursor.
+    epub.setSelection(hlStep == 1 ? hlCursor : hlFirst, hlStep == 1 ? hlCursor : (hlStep == 2 ? hlCursor : hlLast));
+  } else {
+    epub.setSelection(hlFirst, hlStep == 3 ? hlLast : (hlStep == 2 ? hlFirst : -1));
+  }
   renderBook();
   const int16_t w = ui.width();
   const int16_t y = static_cast<int16_t>(ui.height() - kHlBarH);
   ui.fill(Rect{0, y, w, kHlBarH}, Color::White);
   ui.fill(Rect{0, y, w, 3}, Color::Black);
   const char* msg = hlStep == 1 ? "Tap the first word" : (hlStep == 2 ? "Now tap the last word" : "Save this highlight?");
+  if (buttonsOnly()) {
+    msg = hlStep == 1 ? "Move to the first word, OK" : (hlStep == 2 ? "Move to the last word, OK" : "OK: save   Back: cancel");
+  }
   const int16_t lh = ui.lineHeight(inkpop::FontUi);
   ui.text(Rect{static_cast<int16_t>(kPad + 140), static_cast<int16_t>(y + (kHlBarH - lh) / 2 + 2),
                static_cast<int16_t>(w - 2 * kPad - 280), lh},
@@ -1041,6 +1067,7 @@ void startHighlighting(int firstWord) {
   hlFirst = firstWord;
   hlLast = -1;
   hlStep = firstWord >= 0 ? 2 : 1;
+  hlCursor = firstWord >= 0 ? firstWord : 0;
   showHighlighting();
 }
 
@@ -1274,6 +1301,232 @@ void setup() {
   showHome(true);
 }
 
+// ------------------------------------------------------------ buttons only
+
+struct Keys {
+  bool up, down, left, right, ok, back;
+};
+
+void handleMenuTap(const inkpop::MenuTap& hit);
+
+// Moves a focus index by `delta` around `n` items.
+int stepFocus(int focus, int delta, int n) { return n <= 0 ? 0 : ((focus + delta) % n + n) % n; }
+
+// Handles the keys on readers without a touchscreen. Returns true when it
+// used them; otherwise the shared button handling in loop() runs.
+bool buttonsInput(const Keys& k) {
+  using inkpop::MenuHit;
+  if (!(k.up || k.down || k.left || k.right || k.ok || k.back)) return false;
+
+  if (menuOpen) {
+    const std::vector<inkpop::MenuItem> items = inkpop::menuItems(ui, menu);
+    const int n = static_cast<int>(items.size());
+    if (menu.focus >= n) menu.focus = 0;
+    const inkpop::MenuItem& item = items[menu.focus];
+    if (k.back) {
+      closeMenu();
+    } else if (k.up || k.down) {
+      menu.focus = stepFocus(menu.focus, k.down ? 1 : -1, n);
+      showMenu();
+    } else if ((k.left || k.right) && inkpop::isMenuSlider(item.hit)) {
+      applyMenuHit(inkpop::menuSliderStep(menu, item, k.right ? 1 : -1));
+      showMenu();
+    } else if ((k.left || k.right) && item.hit == MenuHit::Mark) {
+      inkpop::MenuTap t = inkpop::menuItemTap(menu, item);
+      t.hit = MenuHit::DeleteMark;  // left/right on a bookmark deletes it
+      menu.focus = 0;
+      handleMenuTap(t);
+    } else if (k.left || k.right) {
+      menu.tab = static_cast<inkpop::MenuTab>(stepFocus(static_cast<int>(menu.tab), k.right ? 1 : -1, 4));
+      menu.focus = 0;
+      showMenu();
+    } else if (k.ok) {
+      handleMenuTap(inkpop::menuItemTap(menu, item));
+    }
+    return true;
+  }
+
+  switch (screen) {
+    case Screen::Reader:
+      if (hlStep > 0) {
+        const int n = epub.wordCount();
+        if (k.back) {
+          stopHighlighting();
+        } else if (k.ok) {
+          if (hlStep == 1) {
+            hlFirst = hlCursor;
+            hlStep = 2;
+            showHighlighting();
+          } else if (hlStep == 2) {
+            hlLast = hlCursor;
+            if (hlLast < hlFirst) std::swap(hlFirst, hlLast);
+            hlStep = 3;
+            showHighlighting();
+          } else {
+            saveHighlight();
+          }
+        } else if (hlStep < 3 && n > 0) {
+          // Up/Down step one word, Left/Right jump eight.
+          const int delta = k.up ? -1 : (k.down ? 1 : (k.left ? -8 : 8));
+          hlCursor += delta;
+          if (hlCursor < 0) hlCursor = 0;
+          if (hlCursor >= n) hlCursor = n - 1;
+          showHighlighting();
+        }
+        return true;
+      }
+      if (k.ok) {
+        if (readingEpub && epub.isOpen()) openMenu();  // TXT books have no menu yet: OK does nothing
+        return true;
+      }
+      return false;  // page turns and Back are shared
+
+    case Screen::Home: {
+      const int n = inkpop::homeFocusCount(hasCurrentBook());
+      if (k.up || k.down || k.left || k.right) {
+        homeFocus = stepFocus(homeFocus, (k.down || k.right) ? 1 : -1, n);
+        showHome();
+      } else if (k.ok) {
+        const inkpop::HomeHit hit = inkpop::homeFocusHit(hasCurrentBook(), homeFocus);
+        if (hit == inkpop::HomeHit::Continue) openBook(library.books()[lastBookIndex]);
+        else if (hit == inkpop::HomeHit::Library) showLibrary();
+        else if (hit == inkpop::HomeHit::Settings) showSettings();
+        else if (hit == inkpop::HomeHit::Stats) showStats();
+      } else {
+        return false;
+      }
+      return true;
+    }
+
+    case Screen::Settings:
+      if (k.up || k.down) {
+        settingsRow = stepFocus(settingsRow, k.down ? 1 : -1, inkpop::kSettingsRows);
+        drawSettings();
+        ui.present();
+      } else if (k.left || k.right) {
+        changeSetting(settingsRow, -1, k.right ? 1 : -1);
+      } else if (k.ok) {
+        settingsRow = stepFocus(settingsRow, 1, inkpop::kSettingsRows);
+        drawSettings();
+        ui.present();
+      } else {
+        return false;
+      }
+      return true;
+
+    case Screen::Library:
+      if (!shelvesMode() || inFolderList()) return false;  // shelves and the list use the shared keys
+      {
+        // The cover grid: Left/Right one book, Up/Down a row; Up from the top
+        // row reaches the filter buttons.
+        const int n = static_cast<int>(shownBooks().size());
+        if (gridChipMode) {
+          if (k.left || k.right) {
+            bookFilter = stepFocus(bookFilter, k.right ? 1 : -1, FilterCount);
+            gridFirst = 0;
+            gridSel = -1;
+            showLibrary();
+          } else if (k.down || k.ok) {
+            gridChipMode = false;
+            gridSel = n > 0 ? 0 : -1;
+            showLibrary();
+          } else if (k.back) {
+            gridChipMode = false;
+            openFolder = -1;
+            showLibrary();
+          }
+          return true;
+        }
+        if (k.up && (gridSel < 0 || gridSel < 4)) {
+          gridChipMode = true;
+          showLibrary();
+          return true;
+        }
+        if ((k.up || k.down) && n > 0) {
+          int sel = (gridSel < 0 ? 0 : gridSel) + (k.down ? 4 : -4);
+          if (sel >= n) sel = n - 1;
+          if (sel < 0) sel = 0;
+          gridSel = sel;
+          gridFirst = gridSel / inkpop::kGridPerPage * inkpop::kGridPerPage;
+          showLibrary();
+          return true;
+        }
+        if (k.ok && n > 0) {
+          openBook(library.books()[shownBooks()[gridSel < 0 ? 0 : gridSel]]);
+          return true;
+        }
+        return false;  // Left/Right and Back are shared
+      }
+
+    default:
+      if (k.ok) {
+        // OK does what Power does on the other screens (open / choose).
+        return false;
+      }
+      return false;
+  }
+}
+
+// Acts on a tap (or an OK press) on the reader menu.
+void handleMenuTap(const inkpop::MenuTap& hit) {
+  using inkpop::MenuHit;
+  switch (hit.hit) {
+    case MenuHit::None: break;
+    case MenuHit::Done:
+    case MenuHit::Outside: closeMenu(); break;
+    case MenuHit::Go:
+      if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
+      break;
+    case MenuHit::Chapters:
+      if (closeMenu(false)) {
+        chapterSel = epub.currentToc() > 0 ? epub.currentToc() : 0;
+        showChapters();
+      }
+      break;
+    case MenuHit::AddMark: {
+      inkpop::Bookmark m;
+      m.pos = epub.position();
+      m.percent = epub.percent();
+      if (marks.size() >= inkpop::kMaxBookmarks) marks.erase(marks.begin());
+      marks.push_back(m);
+      inkpop::saveBookmarks(currentBook.c_str(), marks);
+      showMenu();
+      break;
+    }
+    case MenuHit::Mark:
+      if (hit.index >= 0 && hit.index < static_cast<int>(marks.size()) && closeMenu(false)) {
+        showPageAfterJump(epub.jumpTo(marks[hit.index].pos));
+      }
+      break;
+    case MenuHit::Highlight:
+      if (closeMenu(false)) startHighlighting(-1);
+      break;
+    case MenuHit::Highlights:
+      if (closeMenu(false)) {
+        hlSel = 0;
+        hlTop = 0;
+        showHighlightList();
+      }
+      break;
+    case MenuHit::Finished:
+      setFinished(!menu.finished);
+      menu.finished = isFinished(lastBookIndex);
+      showMenu();
+      break;
+    case MenuHit::DeleteMark:
+      if (hit.index >= 0 && hit.index < static_cast<int>(marks.size())) {
+        marks.erase(marks.begin() + hit.index);
+        inkpop::saveBookmarks(currentBook.c_str(), marks);
+        showMenu();
+      }
+      break;
+    default:
+      applyMenuHit(hit);
+      showMenu();
+      break;
+  }
+}
+
 // While the bookshelves are open and nothing is touched, saves the real
 // covers of books that were never opened (a few at a time), then redraws.
 size_t coverScan = 0;
@@ -1318,7 +1571,9 @@ void loop() {
   bool left = input.wasPressed(InputManager::BTN_UP) || input.wasPressed(InputManager::BTN_LEFT);
   bool right = input.wasPressed(InputManager::BTN_DOWN) || input.wasPressed(InputManager::BTN_RIGHT);
   if (device.swapButtons) std::swap(left, right);
-  const bool power = input.wasReleased(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() < kSleepHoldMs;
+  // Power confirms; on buttons-only readers the OK key does the same.
+  const bool power = (input.wasReleased(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() < kSleepHoldMs) ||
+                     (buttonsOnly() && input.wasPressed(InputManager::BTN_CONFIRM));
   const bool home = input.wasHomeKeyTapped() || input.wasPressed(InputManager::BTN_BACK);
   float nx = 0, ny = 0;
   const bool tapped = input.wasTouchTap(nx, ny);
@@ -1327,6 +1582,20 @@ void loop() {
   const bool swiped = input.wasSwipe(sx, sy, ex, ey);
   const freeink::ui::Point swipeStart = swiped ? ui.touchToCanvas(sx, sy) : freeink::ui::Point{};
   const freeink::ui::Point swipeEnd = swiped ? ui.touchToCanvas(ex, ey) : freeink::ui::Point{};
+
+  if (buttonsOnly() && !shadeOpen) {
+    Keys keys{input.wasPressed(InputManager::BTN_UP), input.wasPressed(InputManager::BTN_DOWN),
+              input.wasPressed(InputManager::BTN_LEFT), input.wasPressed(InputManager::BTN_RIGHT),
+              input.wasPressed(InputManager::BTN_CONFIRM), home};
+    if (device.swapButtons) {
+      std::swap(keys.up, keys.down);
+      std::swap(keys.left, keys.right);
+    }
+    if (buttonsInput(keys)) {
+      delay(10);
+      return;
+    }
+  }
 
   // The reader menu (bottom) takes input first while it's open.
   if (menuOpen) {
@@ -1358,61 +1627,7 @@ void loop() {
       closeMenu();
     } else if (tapped) {
       const inkpop::MenuTap hit = inkpop::readerMenuHit(ui, menu, tap.x, tap.y);
-      switch (hit.hit) {
-        case MenuHit::None: break;
-        case MenuHit::Done:
-        case MenuHit::Outside: closeMenu(); break;
-        case MenuHit::Go:
-          if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
-          break;
-        case MenuHit::Chapters:
-          if (closeMenu(false)) {
-            chapterSel = epub.currentToc() > 0 ? epub.currentToc() : 0;
-            showChapters();
-          }
-          break;
-        case MenuHit::AddMark: {
-          inkpop::Bookmark m;
-          m.pos = epub.position();
-          m.percent = epub.percent();
-          if (marks.size() >= inkpop::kMaxBookmarks) marks.erase(marks.begin());
-          marks.push_back(m);
-          inkpop::saveBookmarks(currentBook.c_str(), marks);
-          showMenu();
-          break;
-        }
-        case MenuHit::Mark:
-          if (hit.index >= 0 && hit.index < static_cast<int>(marks.size()) && closeMenu(false)) {
-            showPageAfterJump(epub.jumpTo(marks[hit.index].pos));
-          }
-          break;
-        case MenuHit::Highlight:
-          if (closeMenu(false)) startHighlighting(-1);
-          break;
-        case MenuHit::Highlights:
-          if (closeMenu(false)) {
-            hlSel = 0;
-            hlTop = 0;
-            showHighlightList();
-          }
-          break;
-        case MenuHit::Finished:
-          setFinished(!menu.finished);
-          menu.finished = isFinished(lastBookIndex);
-          showMenu();
-          break;
-        case MenuHit::DeleteMark:
-          if (hit.index >= 0 && hit.index < static_cast<int>(marks.size())) {
-            marks.erase(marks.begin() + hit.index);
-            inkpop::saveBookmarks(currentBook.c_str(), marks);
-            showMenu();
-          }
-          break;
-        default:
-          applyMenuHit(hit);
-          showMenu();
-          break;
-      }
+      handleMenuTap(hit);
     }
     delay(10);
     return;

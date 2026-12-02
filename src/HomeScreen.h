@@ -14,12 +14,16 @@ struct HomeView {
   BookCard card;
   BookStats stats;
   uint16_t streak = 0;  // days in a row with reading
+  int focus = -1;       // buttons-only readers: 0 Continue, 1 Library, 2 Settings, 3 Stats
 };
 
 void drawHome(Ui& ui, const HomeView& view);
 
 enum class HomeHit : uint8_t { None, Continue, Library, Stats, Settings };
 HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y);
+// The target for a focus index (buttons-only readers).
+HomeHit homeFocusHit(bool hasBook, int focus);
+int homeFocusCount(bool hasBook);
 
 // The reading-stats page: totals, streaks, and when you read.
 void drawStatsPage(Ui& ui, const GlobalStats& global, const HomeView& current, int achieved, int achievements);

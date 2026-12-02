@@ -13,6 +13,7 @@ struct DeviceSettings {
   bool coverSleep = true;     // sleep screen: book cover (else InkPop art)
   bool clock24 = false;       // 24-hour clock
   bool listLibrary = false;   // library as a text list (else bookshelves)
+  bool dark = false;          // dark mode (also in the top panel on touch readers)
 
   void load();
   void save() const;

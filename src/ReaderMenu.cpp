@@ -168,6 +168,22 @@ void drawReaderMenu(Ui& ui, const MenuState& st) {
     case MenuTab::Marks: marksTab(ui, st); break;
   }
 
+  // Focus frame (buttons-only readers).
+  if (st.showFocus) {
+    const std::vector<MenuItem> items = menuItems(ui, st);
+    if (st.focus >= 0 && st.focus < static_cast<int>(items.size())) {
+      const Rect r = items[st.focus].rect;
+      ui.canvas().stroke(Rect{static_cast<int16_t>(r.x - 6), static_cast<int16_t>(r.y - 6),
+                              static_cast<int16_t>(r.width + 12), static_cast<int16_t>(r.height + 12)},
+                         Paint::solid(Color::Black), 3, 8);
+    }
+    ui.text(Rect{kPad, static_cast<int16_t>(top(ui) + 51), contentW(ui), ui.lineHeight(FontSmall)},
+            isMenuSlider(items[st.focus < static_cast<int>(items.size()) ? st.focus : 0].hit)
+                ? "Up/Down: move   Left/Right: change   Back: close"
+                : "Up/Down: move   OK: choose   Left/Right: tab",
+            FontSmall);
+  }
+
   // Tab bar.
   const char* tabs[4] = {"Text", "Layout", "Go to", "Marks"};
   ui.hline(0, static_cast<int16_t>(ui.height() - kTabH), w, 2);
@@ -179,6 +195,72 @@ void drawReaderMenu(Ui& ui, const MenuState& st) {
     ui.text(Rect{r.x, static_cast<int16_t>(r.y + 8 + (r.height - 14 - lh) / 2), r.width, lh}, tabs[i], FontUi,
             TextAlign::Center, on);
   }
+}
+
+std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& st) {
+  std::vector<MenuItem> items;
+  auto add = [&](MenuHit h, const Rect& r, int index = 0) { items.push_back(MenuItem{h, index, r}); };
+  switch (st.tab) {
+    case MenuTab::Text:
+      add(MenuHit::TextSize, sliderRect(ui, 0));
+      add(MenuHit::LineSpacing, sliderRect(ui, 1));
+      add(MenuHit::Serif, segment(ui, 0));
+      add(MenuHit::Sans, segment(ui, 1));
+      add(MenuHit::Justify, segment(ui, 2));
+      add(MenuHit::Left, segment(ui, 3));
+      break;
+    case MenuTab::Layout:
+      add(MenuHit::Margins, sliderRect(ui, 0));
+      add(MenuHit::ParagraphSpacing, sliderRect(ui, 1));
+      add(MenuHit::ResetLayout, wideButton(ui, static_cast<int16_t>(top(ui) + 268)));
+      break;
+    case MenuTab::GoTo:
+      add(MenuHit::GotoPercent, Rect{kPad, static_cast<int16_t>(top(ui) + 108), contentW(ui), kBarH});
+      add(MenuHit::Go, goRect(ui));
+      add(MenuHit::Chapters, wideButton(ui, static_cast<int16_t>(top(ui) + 228)));
+      break;
+    case MenuTab::Marks: {
+      add(MenuHit::AddMark, halfButton(ui, 0));
+      add(MenuHit::Highlight, halfButton(ui, 1));
+      const int n = st.marks != nullptr ? static_cast<int>(st.marks->size()) : 0;
+      for (int i = 0; i < kVisibleMarks && i < n; ++i) add(MenuHit::Mark, markRow(ui, i), n - 1 - i);
+      add(MenuHit::Highlights, highlightsRect(ui));
+      add(MenuHit::Finished, finishedRect(ui));
+      break;
+    }
+  }
+  add(MenuHit::Done, doneRect(ui));
+  return items;
+}
+
+namespace {
+int sliderValue(const MenuState& st, MenuHit h) {
+  switch (h) {
+    case MenuHit::TextSize: return st.draft.textSize;
+    case MenuHit::LineSpacing: return st.draft.lineSpacing;
+    case MenuHit::Margins: return st.draft.margins;
+    case MenuHit::ParagraphSpacing: return st.draft.paragraphSpacing;
+    case MenuHit::GotoPercent: return st.gotoPercent;
+    default: return 0;
+  }
+}
+}  // namespace
+
+MenuTap menuItemTap(const MenuState& st, const MenuItem& item) {
+  MenuTap t;
+  t.hit = item.hit;
+  t.index = item.index;
+  t.value = sliderValue(st, item.hit);
+  return t;
+}
+
+MenuTap menuSliderStep(const MenuState& st, const MenuItem& item, int direction) {
+  MenuTap t = menuItemTap(st, item);
+  const int lo = item.hit == MenuHit::GotoPercent ? 0 : 1;
+  int v = t.value + direction * 5;
+  if (direction > 0 && t.value == 1) v = 5;  // 1 -> 5 -> 10 ...
+  t.value = v < lo ? lo : (v > 100 ? 100 : v);
+  return t;
 }
 
 bool isMenuSlider(MenuHit hit) {

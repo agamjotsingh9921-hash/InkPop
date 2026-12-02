@@ -59,6 +59,7 @@ struct GridView {
   std::vector<ShelfBook> books;  // all books after the filter
   int first = 0;                 // first book on screen
   int selected = -1;
+  int chipFocus = -1;  // buttons-only readers: the filter button with the focus frame
   const char* empty;
 };
 

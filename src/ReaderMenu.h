@@ -24,6 +24,9 @@ struct MenuState {
   const std::vector<Bookmark>* marks = nullptr;
   bool finished = false;     // the book is marked as finished
   int highlightCount = 0;
+  // Buttons-only readers (no touch): the item that has the focus frame.
+  bool showFocus = false;
+  int focus = 0;
 };
 
 constexpr int16_t kMenuH = 470;
@@ -64,6 +67,19 @@ struct MenuTap {
   int index = 0;  // tab or bookmark
 };
 MenuTap readerMenuHit(const Ui& ui, const MenuState& state, int16_t x, int16_t y);
+
+// Buttons-only control: the items of the current tab in focus order (the
+// "Done" button last), each as the tap it stands for.
+struct MenuItem {
+  MenuHit hit;
+  int index;
+  Rect rect;
+};
+std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& state);
+// The tap for pressing OK on an item (sliders: no change).
+MenuTap menuItemTap(const MenuState& state, const MenuItem& item);
+// The tap for moving a slider item one step left (-1) or right (+1).
+MenuTap menuSliderStep(const MenuState& state, const MenuItem& item, int direction);
 
 // True for the hits that are sliders (they can be dragged).
 bool isMenuSlider(MenuHit hit);
