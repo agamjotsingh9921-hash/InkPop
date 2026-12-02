@@ -66,13 +66,30 @@ String Library::prettyTitle(const char* fileName, size_t extLen) {
   return clean.empty() ? String(fileName) : String(clean.c_str());
 }
 
+bool Library::mount() {
+  if (mounted_) return true;
+  for (int attempt = 0; attempt < 3 && !mounted_; ++attempt) {
+    if (attempt > 0) delay(300);  // some cards need a moment after power-up
+    mounted_ = SdMan.begin();
+  }
+  Serial.printf("[inkpop] SD card %s\n", mounted_ ? "mounted" : "failed");
+  return mounted_;
+}
+
+const char* Library::cardProblem() const {
+  if (mounted_) return "";
+  switch (SdMan.startupError()) {
+    case SDCardManager::StartupError::CardNotDetected: return "The card didn't answer. Is it pushed all the way in?";
+    case SDCardManager::StartupError::CardCommunicationFailure: return "The card answered but couldn't be read.";
+    case SDCardManager::StartupError::VolumeMountFailed: return "The card's format isn't supported (use FAT32 or exFAT).";
+    default: return "The card couldn't be started.";
+  }
+}
+
 bool Library::scan() {
   books_.clear();
   folders_.clear();
-  if (!mounted_) {
-    mounted_ = SdMan.begin();
-    Serial.printf("[inkpop] SD card %s\n", mounted_ ? "mounted" : "failed");
-  }
+  mount();
   cardOk_ = mounted_;
   if (!mounted_) return false;
 

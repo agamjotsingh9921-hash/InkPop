@@ -29,6 +29,11 @@ class Library {
   const std::vector<Book>& books() const { return books_; }
   const std::vector<Folder>& folders() const { return folders_; }
   bool cardOk() const { return cardOk_; }
+  // Starts the SD card (a few tries). On readers where the card shares the
+  // display's SPI bus (X3) this must run before the display starts.
+  bool mount();
+  // Why the card didn't start, in plain words ("" when it did).
+  const char* cardProblem() const;
 
   // Turns a file name into a readable title: decodes "%20", drops a leading
   // "001_" number, swaps "_" for spaces and capitalizes all-lowercase names.

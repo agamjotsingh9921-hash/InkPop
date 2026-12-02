@@ -377,7 +377,9 @@ void drawLibrary() {
   tags.clear();
 
   if (!library.cardOk()) {
-    view = {"Library", nullptr, false, "", "No SD card found", nullptr};
+    static String problem;
+    problem = String("No SD card found. ") + library.cardProblem();
+    view = {"Library", nullptr, false, "Tap or press OK to try again", problem.c_str(), nullptr};
   } else if (inFolderList()) {
     const auto& folders = library.folders();
     tags.reserve(folders.size());
@@ -1349,6 +1351,10 @@ void setup() {
   // X3: confirm the board and pick the display chip of this production run
   // (UC8253 or the newer UC8279d), then put the display in X3 mode.
   freeink::selectXteinkDevice();
+  // The X3's SD card shares the display's SPI bus, and the bus keeps the pins
+  // of whoever starts it first: the card (which needs the MISO line) must go
+  // before the display, or it can never answer.
+  library.mount();
   display.setDisplayX3();
   const bool promoted = false;
 #else
@@ -1843,6 +1849,17 @@ void loop() {
 
   switch (screen) {
     case Screen::Library:
+      if (!library.cardOk()) {
+        // No card yet: any tap or OK tries again (e.g. after pushing it in).
+        if (tapped || power || input.wasPressed(InputManager::BTN_CONFIRM)) {
+          library.scan();
+          loadBookStatus();
+          showLibrary(true);
+        } else if (home) {
+          showHome();
+        }
+        break;
+      }
       if (shelvesMode()) {
         // Hold a book: its menu (Remove from Reading, Delete).
         float lpx = 0, lpy = 0;
