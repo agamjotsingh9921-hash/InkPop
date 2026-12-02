@@ -32,6 +32,9 @@ constexpr int16_t kThumbH = 400;
 // drawThumbFullScreen() draw the built-in picture instead.
 // Deletes a book's thumbnail (it is made again when the book next opens).
 void forgetThumb(const char* bookPath);
+// Records that a book has no cover picture (an empty thumbnail file), so it
+// isn't looked for again; covers are then drawn from the title.
+void markNoCover(const char* bookPath);
 // Saves the cover currently on screen as the thumbnail for `bookPath`.
 void saveThumbFromScreen(Ui& ui, const char* bookPath);
 bool hasThumb(const char* bookPath);

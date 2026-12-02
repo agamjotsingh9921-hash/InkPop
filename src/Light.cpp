@@ -8,9 +8,11 @@ namespace {
 
 constexpr const char* kPrefsNamespace = "inkpop";
 constexpr int16_t kPad = 22;
-constexpr int16_t kBarH = 40;
+constexpr int16_t kBarH = 40;    // touch area of a slider (the drawn track is thinner)
+constexpr int16_t kTrackH = 14;  // drawn track
+constexpr int16_t kKnobR = 14;   // round knob at the current value
 constexpr int16_t kInfoH = 100;  // book rows at the top while reading
-constexpr int16_t kTouchSlop = 14;  // extra touch area around each bar
+constexpr int16_t kTouchSlop = 18;  // extra touch area around each bar
 
 uint8_t clampPercent(int v, int lo) { return static_cast<uint8_t>(v < lo ? lo : (v > 100 ? 100 : v)); }
 
@@ -33,18 +35,26 @@ bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 0) {
 
 // Percent for a finger at `x` along a bar, rounded to steps of 5 and clamped.
 int percentAt(const Rect& bar, int16_t x) {
-  const int raw = ((x - bar.x) * 100 + bar.width / 2) / bar.width;
+  // Matches where bar() draws the knob: the track's ends sit a knob-radius in.
+  const int usable = bar.width - 2 * kKnobR;
+  const int raw = ((x - bar.x - kKnobR) * 100 + usable / 2) / usable;
   const int stepped = ((raw + 2) / 5) * 5;
   return stepped < 0 ? 0 : (stepped > 100 ? 100 : stepped);
 }
 
+// A slim track, filled up to the value, with a round knob there.
 void bar(Ui& ui, const Rect& r, int percent) {
-  const int16_t filled = static_cast<int16_t>((r.width * percent) / 100);
-  ui.canvas().fill(r, Paint::solid(Color::White), kBarH / 2);
-  if (filled > 0) {
-    ui.canvas().fill(Rect{r.x, r.y, filled < kBarH ? kBarH : filled, r.height}, Paint::solid(Color::Black), kBarH / 2);
-  }
-  ui.canvas().stroke(r, Paint::solid(Color::Black), 2, kBarH / 2);
+  ui.fill(r, Color::White);
+  const int16_t usable = static_cast<int16_t>(r.width - 2 * kKnobR);
+  const int16_t knobX = static_cast<int16_t>(r.x + kKnobR + usable * percent / 100);
+  const Rect track{r.x, static_cast<int16_t>(r.y + (r.height - kTrackH) / 2), r.width, kTrackH};
+  ui.canvas().fill(Rect{track.x, track.y, static_cast<int16_t>(knobX - track.x), track.height}, Paint::solid(Color::Black),
+                   kTrackH / 2);
+  ui.canvas().stroke(track, Paint::solid(Color::Black), 2, kTrackH / 2);
+  const Rect knob{static_cast<int16_t>(knobX - kKnobR), static_cast<int16_t>(r.y + r.height / 2 - kKnobR),
+                  static_cast<int16_t>(2 * kKnobR), static_cast<int16_t>(2 * kKnobR)};
+  ui.canvas().fill(knob, Paint::solid(Color::White), kKnobR);
+  ui.canvas().stroke(knob, Paint::solid(Color::Black), 3, kKnobR);
 }
 
 void row(Ui& ui, int16_t y, const char* label, const char* value) {

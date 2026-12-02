@@ -195,17 +195,65 @@ void saveThumbFromScreen(Ui& ui, const char* bookPath) {
   uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
   if (bits == nullptr) return;
   memset(bits, 0xFF, kThumbBytes);
-  // Half size: each thumbnail pixel covers 4 screen pixels. Their darkness
-  // (0..4 black) is re-dithered with a 2x2 pattern so grays stay gray.
-  static constexpr uint8_t kBayer[2][2] = {{0, 2}, {3, 1}};
+  // Find the picture on screen (skip the white border around a cover that
+  // doesn't fill the screen), then cut it to the thumbnail's shape around
+  // its middle, so the cover fills its spot on the shelf.
+  const int16_t w = ui.width(), h = ui.height();
+  int16_t x0 = 0, y0 = 0, x1 = static_cast<int16_t>(w - 1), y1 = static_cast<int16_t>(h - 1);
+  auto rowBlank = [&](int16_t y) {
+    for (int16_t x = 0; x < w; x += 2) {
+      if (getPixel(ui, x, y)) return false;
+    }
+    return true;
+  };
+  auto colBlank = [&](int16_t x) {
+    for (int16_t y = y0; y <= y1; y += 2) {
+      if (getPixel(ui, x, y)) return false;
+    }
+    return true;
+  };
+  while (y0 < y1 && rowBlank(y0)) ++y0;
+  while (y1 > y0 && rowBlank(y1)) --y1;
+  while (x0 < x1 && colBlank(x0)) ++x0;
+  while (x1 > x0 && colBlank(x1)) --x1;
+  int32_t bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  if (bw < w / 4 || bh < h / 4) {  // hardly anything drawn: use the whole screen
+    x0 = 0;
+    y0 = 0;
+    bw = w;
+    bh = h;
+  }
+  // Crop to the thumbnail's shape (kThumbW:kThumbH), keeping the middle.
+  if (bw * kThumbH > bh * kThumbW) {
+    const int32_t cw = bh * kThumbW / kThumbH;
+    x0 = static_cast<int16_t>(x0 + (bw - cw) / 2);
+    bw = cw;
+  } else {
+    const int32_t ch = bw * kThumbH / kThumbW;
+    y0 = static_cast<int16_t>(y0 + (bh - ch) / 2);
+    bh = ch;
+  }
+  // Each thumbnail pixel averages its patch of screen pixels; the share of
+  // black is turned back into dots with a 4x4 pattern so grays stay gray.
+  static constexpr uint8_t kBayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
   for (int16_t y = 0; y < kThumbH; ++y) {
+    const int32_t sy0 = y0 + y * bh / kThumbH;
+    int32_t sy1 = y0 + (y + 1) * bh / kThumbH;
+    if (sy1 <= sy0) sy1 = sy0 + 1;
     for (int16_t x = 0; x < kThumbW; ++x) {
-      // Sample the matching 2x2 spot of the screen (any screen size).
-      const int16_t sx = static_cast<int16_t>(x * (ui.width() - 1) / kThumbW);
-      const int16_t sy = static_cast<int16_t>(y * (ui.height() - 1) / kThumbH);
-      const int black = getPixel(ui, sx, sy) + getPixel(ui, sx + 1, sy) + getPixel(ui, sx, sy + 1) +
-                        getPixel(ui, sx + 1, sy + 1);
-      if (black > kBayer[y % 2][x % 2]) bits[y * (kThumbW / 8) + x / 8] &= static_cast<uint8_t>(~(0x80 >> (x % 8)));
+      const int32_t sx0 = x0 + x * bw / kThumbW;
+      int32_t sx1 = x0 + (x + 1) * bw / kThumbW;
+      if (sx1 <= sx0) sx1 = sx0 + 1;
+      int32_t black = 0, total = 0;
+      for (int32_t sy = sy0; sy < sy1; ++sy) {
+        for (int32_t sx = sx0; sx < sx1; ++sx) {
+          black += getPixel(ui, static_cast<int16_t>(sx), static_cast<int16_t>(sy)) ? 1 : 0;
+          ++total;
+        }
+      }
+      if (black * 16 > kBayer4[y % 4][x % 4] * total + total / 2) {
+        bits[y * (kThumbW / 8) + x / 8] &= static_cast<uint8_t>(~(0x80 >> (x % 8)));
+      }
     }
   }
   if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
@@ -225,6 +273,14 @@ bool hasThumb(const char* bookPath) {
   char path[48];
   cardPath(bookPath, "thm", path, sizeof(path));
   return SdMan.exists(path);
+}
+
+void markNoCover(const char* bookPath) {
+  if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
+  if (f) f.close();
 }
 
 void forgetThumb(const char* bookPath) {

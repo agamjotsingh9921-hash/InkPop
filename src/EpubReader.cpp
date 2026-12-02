@@ -316,13 +316,32 @@ struct CoverTarget {
   int16_t y0;
 };
 
+// Covers are turned into black and white with Atkinson error diffusion: it
+// spreads each pixel's leftover shade over its neighbours (3/4 of it, so
+// light areas stay clean), which looks far smoother on e-ink than a fixed dot
+// grid. Rows arrive top to bottom; two rows of carried-over shade are kept.
+constexpr int kCoverMaxW = 512;
+int16_t coverErr[3][kCoverMaxW + 4];
+
 bool coverRow(void* user, uint16_t y, const uint8_t* gray, uint16_t width) {
   const auto* t = static_cast<const CoverTarget*>(user);
-  uint8_t bits[64];  // 1 = black, MSB first; up to 512 pixels
-  if (width > 512) width = 512;
-  ditherRowOrdered(gray, width, y, bits);
+  if (width > kCoverMaxW) width = kCoverMaxW;
+  if (y == 0) memset(coverErr, 0, sizeof(coverErr));
+  int16_t* cur = coverErr[y % 3];
+  int16_t* next1 = coverErr[(y + 1) % 3];
+  int16_t* next2 = coverErr[(y + 2) % 3];
+  memset(next2, 0, sizeof(coverErr[0]));  // the row two below starts fresh
   const int16_t ly = static_cast<int16_t>(t->y0 + y);
   for (uint16_t i = 0; i < width; ++i) {
+    int v = gray[i] + cur[i + 1];
+    const bool black = v < 128;
+    const int err = (v - (black ? 0 : 255)) / 8;
+    cur[i + 2] = static_cast<int16_t>(cur[i + 2] + err);
+    cur[i + 3] = static_cast<int16_t>(cur[i + 3] + err);
+    next1[i] = static_cast<int16_t>(next1[i] + err);
+    next1[i + 1] = static_cast<int16_t>(next1[i + 1] + err);
+    next1[i + 2] = static_cast<int16_t>(next1[i + 2] + err);
+    next2[i + 1] = static_cast<int16_t>(next2[i + 1] + err);
     const int16_t lx = static_cast<int16_t>(t->x0 + i);
     // Logical portrait (lx, ly) -> panel (ly, panelH - 1 - lx).
     const int16_t px = ly;
@@ -330,12 +349,9 @@ bool coverRow(void* user, uint16_t y, const uint8_t* gray, uint16_t width) {
     if (px < 0 || py < 0 || py >= t->panelH) continue;
     uint8_t& byte = t->fb[py * t->panelWB + px / 8];
     const uint8_t mask = static_cast<uint8_t>(0x80 >> (px % 8));
-    if (bits[i / 8] & (0x80 >> (i % 8))) {
-      byte = static_cast<uint8_t>(byte & ~mask);  // black
-    } else {
-      byte = static_cast<uint8_t>(byte | mask);   // white
-    }
+    byte = black ? static_cast<uint8_t>(byte & ~mask) : static_cast<uint8_t>(byte | mask);
   }
+  memset(cur, 0, sizeof(coverErr[0]));  // reused as the row three below
   return true;
 }
 
@@ -755,6 +771,12 @@ bool EpubReader::makeThumbFor(const char* path, Ui& ui) {
 void EpubReader::makeThumb(Ui& ui) {
   if (builtin_ != nullptr) {
     forgetThumb(path_.c_str());  // the built-in picture is drawn directly (sharper)
+    return;
+  }
+  if (coverHref_ == nullptr) {
+    // No picture in the book: a shrunk title page would be unreadable, so
+    // leave an empty marker; shelves then draw a compact title cover.
+    markNoCover(path_.c_str());
     return;
   }
   renderCover(ui);

@@ -909,9 +909,11 @@ void drawScreenUnderShade() {
 
 bool shadeShowsBook() { return screen == Screen::Reader && (epub.isOpen() || reader.isOpen()); }
 
-void showShade() {
+// `under`: also redraw the screen below the shade (not needed while a bar is
+// dragged: the shade covers its own area, so only it is drawn again).
+void showShade(bool under = true) {
   shadeOpen = true;
-  drawScreenUnderShade();
+  if (under) drawScreenUnderShade();
   inkpop::ShadeInfo info;
   info.reading = shadeShowsBook();
   info.dark = darkMode;
@@ -1292,15 +1294,15 @@ void setup() {
   epub.setSettings(settings);
   library.scan();
   loadBookStatus();
-  // New built-in covers (version 2): drop thumbnails saved from the old ones.
+  // Cover thumbnails saved by older versions are made again.
   {
     Preferences prefs;
     if (prefs.begin("inkpop", false)) {
-      if (prefs.getUChar("coverVer", 1) < 2) {
-        for (const Book& b : library.books()) {
-          if (inkpop::builtinCoverFor(b.path.c_str()) != nullptr) inkpop::forgetThumb(b.path.c_str());
-        }
-        prefs.putUChar("coverVer", 2);
+      // Version 3: thumbnails trimmed to the picture; books without a cover
+      // picture get a title cover. Make every book's thumbnail again.
+      if (prefs.getUChar("coverVer", 1) < 3) {
+        for (const Book& b : library.books()) inkpop::forgetThumb(b.path.c_str());
+        prefs.putUChar("coverVer", 3);
       }
       prefs.end();
     }
@@ -1649,8 +1651,11 @@ void loop() {
 
   // The light shade sits on top of the library or reader and takes input first.
   if (shadeOpen) {
-    // Dragging a bar: the light follows the finger right away; the e-ink bar
-    // and the saved setting update once the finger lifts.
+    // Dragging a bar: the light follows the finger right away, the bar and
+    // its number are redrawn a few times a second, and the setting is saved
+    // once the finger lifts.
+    static unsigned long shadeDrawnAt = 0;
+    static int shadeDrawnValue = -1;
     float px = 0, py = 0;
     if (input.wasTouchPressedAt(px, py)) {
       const freeink::ui::Point p = ui.touchToCanvas(px, py);
@@ -1676,6 +1681,11 @@ void loop() {
           } else {
             light.setWarmth(v, false);
           }
+        }
+        if (dragValue != shadeDrawnValue && millis() - shadeDrawnAt > 200) {
+          shadeDrawnValue = dragValue;
+          shadeDrawnAt = millis();
+          showShade(false);
         }
       } else {
         // Finger lifted (this also covers a plain tap on a bar).
