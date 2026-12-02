@@ -43,11 +43,9 @@ a hidden `.inkpop` folder on the card, so later page turns are quick.
 
 ## Install (X4 Pro only)
 
-1. Download `firmware.bin` for the X4 Pro.
-2. Open the web flasher at <https://crosspointreader.com/#flash-tools> in Chrome or Edge.
-3. Connect the X4 Pro with a USB-C data cable, pick the X4 Pro, choose
-   **Custom .bin** and select the InkPop file.
-4. To go back, flash the official firmware (or any other firmware) the same way.
+Open <https://agamjotsingh9921-hash.github.io/inkpop-site/#install> in Chrome or
+Edge on a computer, connect the X4 Pro with a USB-C data cable, choose X4 Pro and
+click **Install InkPop**. Settings and books on the SD card are kept.
 
 Only flash the build made for your exact model.
 
