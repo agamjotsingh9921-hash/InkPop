@@ -36,6 +36,16 @@
   editions.
 - **Sleep screen** with your book's cover or your own picture (`sleep.bmp`).
 
+## Coming in 1.2
+
+- Dictionary
+- Search inside a book
+- Auto page turn
+- Landscape reading
+- Better TXT reading
+- Home screen wallpapers (JPG / PNG, more than one)
+- Updates on the reader itself: "Check for updates" in Settings, over Wi-Fi, no computer needed
+
 ## Install
 
 Open the [InkPop website](https://agamjotsingh9921-hash.github.io/inkpop-site/#install)
