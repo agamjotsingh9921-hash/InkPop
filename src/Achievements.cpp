@@ -148,7 +148,7 @@ void drawAchievementsPage(Ui& ui, const AchievementInputs& in, int page) {
   }
   const int pages = (kAchievementCount + kAchievementsPerPage - 1) / kAchievementsPerPage;
   char foot[48];
-  snprintf(foot, sizeof(foot), "Page %d of %d   Swipe: more   Home: back", page + 1, pages);
+  snprintf(foot, sizeof(foot), ui.hint("Page %d of %d   Swipe: more   Home: back", "Page %d of %d   Side keys: more   Back: home"), page + 1, pages);
   ui.text(Rect{kPad, static_cast<int16_t>(ui.height() - 36), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)},
           foot, FontSmall, TextAlign::Center);
 }

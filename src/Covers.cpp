@@ -364,7 +364,7 @@ bool drawThumbFullScreen(Ui& ui, const char* bookPath) {
   }
   for (int16_t y = 0; y < ui.height(); ++y) {
     for (int16_t x = 0; x < ui.width(); ++x) {
-      const int16_t tx = static_cast<int16_t>(x / 2), ty = static_cast<int16_t>(y / 2);
+      const int16_t tx = static_cast<int16_t>(x * kThumbW / ui.width()), ty = static_cast<int16_t>(y * kThumbH / ui.height());
       const bool white = bits[ty * (kThumbW / 8) + tx / 8] & (0x80 >> (tx % 8));
       setPixel(ui, x, y, !white);
     }

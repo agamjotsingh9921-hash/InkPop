@@ -130,8 +130,34 @@ int lastBookIndex = -1;  // book shown as "Continue" at the top of the library
 int pageTurns = 0;
 unsigned long lastActivity = 0;
 
+// The splash and sleep pictures are 800x480 panel bitmaps (480x800 upright).
+// Copied as-is on the X4; on other screens (the X3's 528x792) each upright
+// pixel is placed through the screen's own layout, centered.
 void showImage(const uint8_t* image) {
-  memcpy(display.getFrameBuffer(), image, min<size_t>(display.getBufferSize(), sizeof(kSplashScreen)));
+  constexpr int kSrcW = 480, kSrcH = 800, kSrcRow = 800 / 8;
+  // Upright screen = panel turned: width is the panel height and vice versa.
+  const int screenW = display.getDisplayHeight(), screenH = display.getDisplayWidth();
+  if (display.getBufferSize() == sizeof(kSplashScreen) && screenW == kSrcW) {
+    memcpy(display.getFrameBuffer(), image, sizeof(kSplashScreen));
+  } else {
+    uint8_t* fb = display.getFrameBuffer();
+    memset(fb, 0xFF, display.getBufferSize());
+    const int ox = (screenW - kSrcW) / 2, oy = (screenH - kSrcH) / 2;
+    const int rowBytes = display.getDisplayWidthBytes(), panelH = display.getDisplayHeight();
+    for (int ly = 0; ly < kSrcH; ++ly) {
+      const int dy = ly + oy;
+      if (dy < 0 || dy >= screenH) continue;
+      for (int lx = 0; lx < kSrcW; ++lx) {
+        const int dx = lx + ox;
+        if (dx < 0 || dx >= screenW) continue;
+        // Source: upright (lx, ly) is panel (ly, 479 - lx).
+        const int spy = kSrcW - 1 - lx;
+        if (image[spy * kSrcRow + ly / 8] & (0x80 >> (ly % 8))) continue;  // white
+        const int py = panelH - 1 - dx;
+        fb[py * rowBytes + dy / 8] &= static_cast<uint8_t>(~(0x80 >> (dy % 8)));
+      }
+    }
+  }
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
 }
 
@@ -306,23 +332,32 @@ inkpop::ShelvesView shelvesView() {
   static char subtitle[24];
   static std::vector<String> keep;
   keep.clear();
-  keep.reserve(library.folders().size() * inkpop::kShelfCovers + 1);
+  keep.reserve(inkpop::kShelvesPerPage * inkpop::kShelfCovers + 1);
   inkpop::ShelvesView v;
   snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
   v.subtitle = subtitle;
   v.hasContinue = lastBookIndex >= 0;
   v.screenW = ui.width();
-  v.emptyHint = library.books().empty() ? "No books yet - tap Beam books" : nullptr;
+  v.emptyHint = library.books().empty() ? ui.hint("No books yet - tap Beam books", "No books yet - choose Beam books") : nullptr;
   shelfBookIndex.clear();
-  for (const inkpop::Folder& f : library.folders()) {
+  const int folderCount = static_cast<int>(library.folders().size());
+  if (shelfFirst >= folderCount) shelfFirst = 0;
+  v.shelves.reserve(folderCount);
+  shelfBookIndex.reserve(folderCount);
+  // Only the shelves on screen get their books and cards (each card is a file
+  // on the SD card; a big library has hundreds of shelves).
+  for (int s = 0; s < folderCount; ++s) {
+    const inkpop::Folder& f = library.folders()[s];
     inkpop::Shelf shelf{f.name.c_str(), static_cast<int>(f.books.size()), {}};
-    std::vector<int> order = shelfOrder(f);
-    if (order.size() > static_cast<size_t>(inkpop::kShelfCovers)) order.resize(inkpop::kShelfCovers);
-    for (const int i : order) shelf.books.push_back(shelfBook(i, keep));
-    shelfBookIndex.push_back(order);
-    v.shelves.push_back(shelf);
+    std::vector<int> order;
+    if (s >= shelfFirst && s < shelfFirst + inkpop::kShelvesPerPage) {
+      order = shelfOrder(f);
+      if (order.size() > static_cast<size_t>(inkpop::kShelfCovers)) order.resize(inkpop::kShelfCovers);
+      for (const int i : order) shelf.books.push_back(shelfBook(i, keep));
+    }
+    shelfBookIndex.push_back(std::move(order));
+    v.shelves.push_back(std::move(shelf));
   }
-  if (shelfFirst >= static_cast<int>(v.shelves.size())) shelfFirst = 0;
   v.firstShelf = shelfFirst;
   v.selected = shelfSel;
   return v;
@@ -379,7 +414,7 @@ void drawLibrary() {
   if (!library.cardOk()) {
     static String problem;
     problem = String("No SD card found. ") + library.cardProblem();
-    view = {"Library", nullptr, false, "Tap or press OK to try again", problem.c_str(), nullptr};
+    view = {"Library", nullptr, false, ui.hint("Tap or press OK to try again", "Press OK to try again"), problem.c_str(), nullptr};
   } else if (inFolderList()) {
     const auto& folders = library.folders();
     tags.reserve(folders.size());
@@ -391,7 +426,7 @@ void drawLibrary() {
     if (beamRows() > 0) rows.push_back({"Beam books from your phone", "Wi-Fi"});
     for (size_t i = 0; i < folders.size(); ++i) rows.push_back({folders[i].name.c_str(), tags[i].c_str()});
     snprintf(subtitle, sizeof(subtitle), "%u books", static_cast<unsigned>(library.books().size()));
-    view = {"Library", subtitle, false, library.books().empty() ? "No books yet - tap Beam to send some" : "Tap to open", nullptr, nullptr};
+    view = {"Library", subtitle, false, library.books().empty() ? ui.hint("No books yet - tap Beam to send some", "No books yet - choose Beam to send some") : ui.hint("Tap to open", "OK: open"), nullptr, nullptr};
   } else {
     const inkpop::Folder& f = library.folders()[openFolder];
     const std::vector<int> shown = shownBooks();
@@ -407,7 +442,7 @@ void drawLibrary() {
              static_cast<unsigned>(f.books.size()));
     static const char* const kEmpty[FilterCount] = {"This folder is empty", "No books in progress here",
                                                     "No finished books here yet", "You've started every book here"};
-    view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? "Home: folders   Swipe: scroll" : "Swipe: scroll",
+    view = {f.name.c_str(), subtitle, hasFolderList(), hasFolderList() ? ui.hint("Home: folders   Swipe: scroll", "Back: folders   OK: open") : ui.hint("Swipe: scroll", "OK: open"),
             kEmpty[bookFilter], nullptr};
     view.chips = kFilterNames;
     view.chipCount = FilterCount;
@@ -877,12 +912,33 @@ void shelvesInput(bool left, bool right, bool power, bool home, bool tapped, con
     } else if (tapped) {
       const inkpop::ShelfHit hit = inkpop::shelvesHit(ui, v, tap.x, tap.y);
       if (hit.kind != inkpop::ShelfHitKind::None) openShelfTarget(hit);
+    }
+    // Buttons-only readers: the side keys turn shelf pages, left/right move
+    // the focus (and carry on to the next or previous page at the ends).
+    bool pageNext = false, pagePrev = false;
+    if (buttonsOnly()) {
+      pageNext = input.wasPressed(InputManager::BTN_DOWN);
+      pagePrev = input.wasPressed(InputManager::BTN_UP);
+      if (device.swapButtons) std::swap(pageNext, pagePrev);
+      if (pageNext || pagePrev) left = right = false;
+    }
+    const int n = static_cast<int>(targets.size());
+    if (home || tapped) {
+    } else if (buttonsOnly() && right && shelfSel == n - 1 && shelfFirst + inkpop::kShelvesPerPage < shelves) {
+      swipeUp = true;
+    } else if (buttonsOnly() && left && shelfSel == 0 && shelfFirst > 0) {
+      swipeDown = true;
     } else if ((left || right) && !targets.empty()) {
-      const int n = static_cast<int>(targets.size());
       shelfSel = shelfSel < 0 ? (right ? 0 : n - 1) : (shelfSel + (right ? 1 : -1) + n) % n;
       showLibrary();
+      return;
     } else if (power && !targets.empty()) {
       openShelfTarget(targets[shelfSel < 0 ? 0 : shelfSel]);
+      return;
+    }
+    if (pageNext) swipeUp = true;
+    if (pagePrev) swipeDown = true;
+    if (home || tapped) {
     } else if (swipeUp && shelfFirst + inkpop::kShelvesPerPage < shelves) {
       shelfFirst += inkpop::kShelvesPerPage;
       shelfSel = -1;
@@ -1244,7 +1300,7 @@ void showHighlightList() {
     tags.push_back(String(highlights[i].percent) + "%   x");
   }
   for (int i = 0; i < n; ++i) rows.push_back({labels[i].c_str(), tags[i].c_str()});
-  inkpop::ListView view{"Highlights", nullptr, true, "Tap to go there   x: delete", "No highlights yet. Open the menu and tap Highlight text, or hold a word.", nullptr};
+  inkpop::ListView view{"Highlights", nullptr, true, ui.hint("Tap to go there   x: delete", "OK: go there   Back: book"), "No highlights yet. Open the menu and tap Highlight text, or hold a word.", nullptr};
   if (hlSel >= n) hlSel = n > 0 ? n - 1 : 0;
   inkpop::drawList(ui, view, rows, hlSel, hlTop);
   ui.present();
@@ -1265,7 +1321,7 @@ void showChapters() {
     labels.push_back(l);
   }
   for (size_t i = 0; i < n; ++i) rows.push_back({labels[i].c_str(), nullptr});
-  inkpop::ListView view{"Chapters", nullptr, true, "Tap a chapter   Home: back", "This book has no chapter list", nullptr};
+  inkpop::ListView view{"Chapters", nullptr, true, ui.hint("Tap a chapter   Home: back", "OK: go there   Back: book"), "This book has no chapter list", nullptr};
   inkpop::drawList(ui, view, rows, chapterSel, chapterTop);
   ui.present();
 }
@@ -1373,6 +1429,7 @@ void setup() {
     Serial.println("[inkpop] no framebuffer");
     return;
   }
+  ui.setButtonsOnly(buttonsOnly());
   inkpop::EpubReader::setPageSize(ui.width(), ui.height());  // 480x800, or 528x792 on the X3
   inkpop::clock::begin();
   {
@@ -1642,17 +1699,24 @@ void handleMenuTap(const inkpop::MenuTap& hit) {
 // While the bookshelves are open and nothing is touched, saves the real
 // covers of books that were never opened (a few at a time), then redraws.
 size_t coverScan = 0;
+int coversMade = 0;
 std::vector<uint8_t> coverTried;
+// Runs at the end of loop(), after input was handled, and does at most one
+// book per pass so a button press is never swallowed or kept waiting.
 void makeMissingCovers() {
+#if INKPOP_LITE
+  return;  // the X3 is too slow to open EPUBs in the background
+#endif
   if (screen != Screen::Library || !shelvesMode() || menuOpen || shadeOpen || epub.isOpen()) return;
   if (millis() - lastActivity < 1500) return;
   const auto& books = library.books();
   if (coverTried.size() != books.size()) {
     coverTried.assign(books.size(), 0);
     coverScan = 0;
+    coversMade = 0;
   }
-  int made = 0;
-  while (coverScan < books.size() && made < 4) {
+  if (coverScan >= books.size()) return;
+  for (int checked = 0; checked < 8 && coverScan < books.size(); ++checked) {
     const size_t i = coverScan++;
     const Book& b = books[i];
     if (coverTried[i] || b.format != BookFormat::Epub || inkpop::hasThumb(b.path.c_str()) ||
@@ -1660,11 +1724,11 @@ void makeMissingCovers() {
       continue;
     }
     coverTried[i] = 1;
-    if (epub.makeThumbFor(b.path.c_str(), ui)) ++made;
-    input.update();
-    if (input.isTouchPressed() || input.wasAnyPressed()) break;  // the reader wants the screen back
+    if (epub.makeThumbFor(b.path.c_str(), ui)) ++coversMade;
+    break;  // one book per pass
   }
-  if (made > 0) {
+  if (coversMade >= 4 || (coversMade > 0 && coverScan >= books.size())) {
+    coversMade = 0;
     drawLibrary();
     ui.present();
   }
@@ -1672,7 +1736,6 @@ void makeMissingCovers() {
 
 void loop() {
   input.update();
-  makeMissingCovers();
 
   if (input.isPressed(InputManager::BTN_POWER) && input.getPowerButtonHeldTime() >= kSleepHoldMs) {
     goToSleep();
@@ -2172,5 +2235,6 @@ void loop() {
     }
   }
 
+  makeMissingCovers();
   delay(10);
 }

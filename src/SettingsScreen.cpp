@@ -89,7 +89,7 @@ void drawSettingsScreen(Ui& ui, const DeviceSettings& s, const SettingsInfo& inf
                static_cast<int16_t>(box.width - 28), ui.lineHeight(FontSmall)},
           line, FontSmall);
   ui.text(Rect{kPad, static_cast<int16_t>(ui.height() - 36), static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontSmall)},
-          "Tap a choice   Buttons: move / change   Home: back", FontSmall, TextAlign::Center);
+          ui.hint("Tap a choice   Buttons: move / change   Home: back", "Side keys: move   Left/Right: change   Back: done"), FontSmall, TextAlign::Center);
 }
 
 SettingsTap settingsHit(const Ui& ui, int16_t x, int16_t y) {

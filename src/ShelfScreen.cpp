@@ -234,7 +234,9 @@ void drawShelves(Ui& ui, const ShelvesView& v) {
     const int pages = (shelves + kShelvesPerPage - 1) / kShelvesPerPage;
     snprintf(page, sizeof(page), "page %d of %d", v.firstShelf / kShelvesPerPage + 1, pages);
   }
-  footer(ui, shelves > kShelvesPerPage ? "Tap a book   Swipe: more shelves" : "Tap a book   All: the whole shelf", page);
+  footer(ui, shelves > kShelvesPerPage ? ui.hint("Tap a book   Swipe: more shelves", "OK: open   Side keys: more shelves")
+                                       : ui.hint("Tap a book   All: the whole shelf", "Left/Right: move   OK: open"),
+         page);
 }
 
 ShelfHit shelvesHit(const Ui& ui, const ShelvesView& v, int16_t x, int16_t y) {
@@ -340,10 +342,10 @@ void drawGrid(Ui& ui, const GridView& v) {
       ui.text(Rect{d.x, static_cast<int16_t>(d.y + (d.height - ui.lineHeight(FontUi)) / 2), d.width, ui.lineHeight(FontUi)},
               label, FontUi, TextAlign::Center, true);
     } else {
-      footer(ui, "Tap books to select them", page);
+      footer(ui, ui.hint("Tap books to select them", "OK: tick a book"), page);
     }
   } else {
-    footer(ui, "Hold a book for options   Swipe: more", page);
+    footer(ui, ui.hint("Hold a book for options   Swipe: more", "Buttons: move   OK: open   Back: shelves"), page);
   }
 }
 

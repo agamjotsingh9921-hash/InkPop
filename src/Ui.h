@@ -68,6 +68,10 @@ class Ui {
   static void setReaderStatusBar(bool on) { readerStatusBar_ = on; }
   // A full (flashing) refresh every `n` screen updates.
   void setFullRefreshEvery(uint8_t n) { fullRefreshEvery_ = n < 1 ? 1 : n; }
+  // Readers with no touchscreen: hints talk about buttons instead of taps.
+  void setButtonsOnly(bool on) { buttonsOnly_ = on; }
+  bool buttonsOnly() const { return buttonsOnly_; }
+  const char* hint(const char* touch, const char* buttons) const { return buttonsOnly_ ? buttons : touch; }
 
   // A ring that fills clockwise from the top as `percent` goes 0..100.
   void progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent);
@@ -77,6 +81,7 @@ class Ui {
 
  private:
   uint8_t fullRefreshEvery_ = 10;
+  bool buttonsOnly_ = false;
   static inline bool readerStatusBar_ = true;
   static inline BatteryTextFn batteryText_ = nullptr;
   EInkDisplay& display_;
