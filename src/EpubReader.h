@@ -124,7 +124,7 @@ class EpubReader {
 #endif
   static constexpr size_t kBookArena = INKPOP_LITE_BOOK_KB * 1024;
   static constexpr size_t kScratchArena = INKPOP_LITE_SCRATCH_KB * 1024;
-  static constexpr size_t kIndexArena = 8 * 1024;
+  static constexpr size_t kIndexArena = 16 * 1024;  // page lists of long chapters (also used while laying out)
   static constexpr size_t kGlyphArena = 12 * 1024;  // per face (smaller font tables, see platformio.ini)
   static constexpr int kFaces = 2;
 #else
@@ -198,7 +198,8 @@ class EpubReader {
   freeink::book::PageCacheWriter bgWriter_;
   freeink::book::Arena bgScratch_;
   freeink::book::Arena bgParse_;
-  void* bgMem_[2] = {};
+  freeink::book::Arena bgIndex_;
+  void* bgMem_[3] = {};
   int bgSpine_ = -1;        // chapter being laid out in the background, or -1
   bool bgAllDone_ = false;  // every chapter is prepared
   void stopBackground();    // abandons a half-done background chapter

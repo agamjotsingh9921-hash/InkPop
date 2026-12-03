@@ -19,7 +19,9 @@ constexpr int16_t kMarginX = 26;  // cover-title fallback only; pages use the ma
 constexpr int16_t kMarginTop = kStatusBarH + 12;
 constexpr int16_t kFooterH = kBookFooterH;
 // Changes whenever the embedded fonts change, so old cached layouts rebuild.
-constexpr uint32_t kFontFingerprint = 0x1B5E0001;
+// Part of every saved layout's name: changing it makes all books lay out again
+// (2: page lists of files over 128 pages were damaged before).
+constexpr uint32_t kFontFingerprint = 0x1B5E0002;
 
 // A short, stable folder name for a book: FNV-1a of its path and size.
 uint32_t bookId(const char* path, uint64_t size) { return bookCacheId(path, size); }
@@ -294,8 +296,13 @@ bool EpubReader::layoutChapter(size_t spine) {
   char name[64];
   pageCacheName(static_cast<uint16_t>(spine), generation_, name, sizeof(name));
   scratch_.reset();
+  // The page list gets its own memory: sharing the layout's scratch memory
+  // let the layout reuse it, so in a file of more than 128 pages the first
+  // pages were overwritten by the last ones (The Nightingale lost its
+  // opening pages). The loaded chapter's index is reopened afterwards.
+  indexArena_.reset();
   PageCacheWriter writer;
-  if (!writer.begin(cache_, name, generation_, scratch_)) {
+  if (!writer.begin(cache_, name, generation_, indexArena_)) {
     Serial.println("[inkpop] cannot start chapter cache");
     return false;
   }
@@ -375,16 +382,18 @@ bool EpubReader::backgroundWork() {
     if (bgMem_[0] == nullptr) {
       bgMem_[0] = allocLarge(kScratchArena);
       bgMem_[1] = allocLarge(kBgParseArena);
-      if (bgMem_[0] == nullptr || bgMem_[1] == nullptr) {
+      bgMem_[2] = allocLarge(kIndexArena);
+      if (bgMem_[0] == nullptr || bgMem_[1] == nullptr || bgMem_[2] == nullptr) {
         bgAllDone_ = true;  // no room: chapters are prepared when reached instead
         return false;
       }
     }
     bgScratch_.init(bgMem_[0], kScratchArena);
     bgParse_.init(bgMem_[1], kBgParseArena);
+    bgIndex_.init(bgMem_[2], kIndexArena);  // the page list, kept apart from the layout's memory
     char name[64];
     pageCacheName(static_cast<uint16_t>(next), generation_, name, sizeof(name));
-    if (entry == nullptr || !bgWriter_.begin(cache_, name, generation_, bgScratch_)) {
+    if (entry == nullptr || !bgWriter_.begin(cache_, name, generation_, bgIndex_)) {
       // Can't be prepared: leave an empty marker so it isn't tried again.
       if (cache_.beginWrite(name)) cache_.endWrite();
       return true;
