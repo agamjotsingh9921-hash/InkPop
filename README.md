@@ -45,6 +45,9 @@
 - Better TXT reading
 - Home screen wallpapers (JPG / PNG, more than one)
 - Updates on the reader itself: "Check for updates" in Settings, over Wi-Fi, no computer needed
+- Your best streak shown as the best origami you've made
+- Harder origami: more days for each figure
+- An origami collection to choose from
 
 ## Install
 
