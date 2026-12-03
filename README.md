@@ -81,3 +81,8 @@ from `assets/logo-book-splash.png`.
   for the hardware drivers (screen, touch, buttons, power) and the book engine
   (EPUB parsing, page layout, fonts, pictures). MIT license;
   see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+InkPop is free and open source under the [MIT License](LICENSE). The bundled
+libraries keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
