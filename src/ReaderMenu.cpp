@@ -134,7 +134,7 @@ void marksTab(Ui& ui, const MenuState& st) {
   char hl[32];
   snprintf(hl, sizeof(hl), "Highlights (%d)", st.highlightCount);
   button(ui, highlightsRect(ui), hl, false);
-  button(ui, finishedRect(ui), st.finished ? "Finished!  (tap to undo)" : "Mark book as finished",
+  button(ui, finishedRect(ui), st.finished ? ui.hint("Finished!  (tap to undo)", "Finished!  (OK to undo)") : "Mark book as finished",
          st.finished, true);
   const size_t n = st.marks != nullptr ? st.marks->size() : 0;
   if (n == 0) {
