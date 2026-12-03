@@ -65,7 +65,7 @@ void stat(Ui& ui, const Rect& col, int row, const char* value, const char* label
 constexpr int16_t kOrigamiH = 84;
 void streakBox(Ui& ui, int16_t y, uint16_t streak) {
   const int stage = origamiStageFor(streak);
-  drawOrigami(ui, stage, kPad, y, kOrigamiH);
+  drawOrigamiProgress(ui, streak, kPad, y, kOrigamiH);
   const int16_t tx = static_cast<int16_t>(kPad + kOrigamiH + 12);
   const int16_t tw = static_cast<int16_t>(ui.width() - tx - kPad);
   char text[64];

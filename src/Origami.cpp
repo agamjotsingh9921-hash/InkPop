@@ -53,6 +53,53 @@ const char* origamiNextName(int stage) { return stage + 1 < kOrigamiStages ? kOr
 
 void drawOrigami(Ui& ui, int stage, int16_t x, int16_t y, int16_t size) { drawSquashed(ui, stage, x, y, size, 256); }
 
+void drawOrigamiProgress(Ui& ui, uint16_t streak, int16_t x, int16_t y, int16_t size) {
+  const int stage = origamiStageFor(streak);
+  const uint16_t nextDays = origamiNextDays(stage);
+  const uint16_t fromDays = kOrigami[stage].minDays;
+  // On the day a figure is finished (and at the last one) it's shown whole.
+  if (streak == 0 || nextDays == 0 || streak == fromDays) {
+    drawOrigami(ui, stage, x, y, size);
+    return;
+  }
+  // In between, the next figure is being folded: its shape as faint dots,
+  // filled in solid from the bottom a little more with each day of reading.
+  const int next = stage + 1;
+  const uint8_t* bits = kOrigami[next].bits;
+  int top = kOrigamiSize, bottom = -1;  // rows the figure covers
+  for (int sy = 0; sy < kOrigamiSize; ++sy) {
+    for (int sx = 0; sx < kOrigamiSize; ++sx) {
+      if (inkAt(bits, sx, sy)) {
+        if (sy < top) top = sy;
+        bottom = sy;
+        break;
+      }
+    }
+  }
+  if (bottom < 0) return;
+  const int done = streak - fromDays, span = nextDays - fromDays;
+  const int fillFrom = bottom + 1 - (bottom + 1 - top) * done / span;  // source rows at or below are solid
+  for (int16_t dy = 0; dy < size; ++dy) {
+    const int sy0 = dy * kOrigamiSize / size;
+    int sy1 = (dy + 1) * kOrigamiSize / size;
+    if (sy1 <= sy0) sy1 = sy0 + 1;
+    for (int16_t dx = 0; dx < size; ++dx) {
+      const int sx0 = dx * kOrigamiSize / size;
+      int sx1 = (dx + 1) * kOrigamiSize / size;
+      if (sx1 <= sx0) sx1 = sx0 + 1;
+      bool ink = false;
+      for (int sy = sy0; sy < sy1 && !ink; ++sy) {
+        for (int sx = sx0; sx < sx1 && !ink; ++sx) ink = inkAt(bits, sx, sy);
+      }
+      if (!ink) continue;
+      const bool solid = sy0 >= fillFrom;
+      if (solid || ((dx + dy) % 3 == 0 && dy % 2 == 0)) {
+        setPixel(ui, static_cast<int16_t>(x + dx), static_cast<int16_t>(y + dy), true);
+      }
+    }
+  }
+}
+
 void playFoldAnimation(Ui& ui, int fromStage, int toStage, uint16_t streak) {
   const int16_t size = 256;
   const int16_t x = static_cast<int16_t>((ui.width() - size) / 2);
@@ -64,13 +111,17 @@ void playFoldAnimation(Ui& ui, int fromStage, int toStage, uint16_t streak) {
              static_cast<unsigned>(streak));
     ui.text(Rect{0, 90, w, ui.lineHeight(FontUi)}, line, FontUi, TextAlign::Center);
     if (!done) return;
-    snprintf(line, sizeof(line), "Your paper folded into a %s!", origamiName(toStage) + 6);  // skip "Paper "
-    if (toStage == 0 || toStage == 1) snprintf(line, sizeof(line), "%s", toStage == 0 ? "A fresh sheet" : "The first fold!");
-    ui.text(Rect{0, static_cast<int16_t>(y + size + 40), w, ui.lineHeight(FontTitle)}, line, FontUi, TextAlign::Center);
+    ui.text(Rect{0, static_cast<int16_t>(y + size + 62), w, ui.lineHeight(FontTitle)}, "Congratulations!", FontTitle,
+            TextAlign::Center);
+    snprintf(line, sizeof(line), "You finished your %s", origamiName(toStage));
+    ui.text(Rect{0, static_cast<int16_t>(y + size + 72 + ui.lineHeight(FontTitle)), w, ui.lineHeight(FontUi)}, line, FontUi,
+            TextAlign::Center);
     if (origamiNextDays(toStage) > 0) {
       snprintf(line, sizeof(line), "Keep going: %s at %u days", origamiNextName(toStage),
                static_cast<unsigned>(origamiNextDays(toStage)));
-      ui.text(Rect{0, static_cast<int16_t>(y + size + 84), w, ui.lineHeight(FontSmall)}, line, FontSmall,
+      ui.text(Rect{0, static_cast<int16_t>(y + size + 84 + ui.lineHeight(FontTitle) + ui.lineHeight(FontUi)), w,
+                   ui.lineHeight(FontSmall)},
+              line, FontSmall,
               TextAlign::Center);
     }
     ui.text(Rect{0, static_cast<int16_t>(ui.height() - 50), w, ui.lineHeight(FontSmall)}, "Press any button",

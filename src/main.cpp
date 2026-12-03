@@ -616,7 +616,9 @@ bool celebrateFold() {
   const int shown = prefs.getUChar("oriStage", 0);
   if (stage != shown) prefs.putUChar("oriStage", static_cast<uint8_t>(stage));
   prefs.end();
-  if (stage <= shown) return false;  // same shape, or the streak was broken
+  // Only a finished figure (Paper hat and up) gets the celebration; the
+  // folds in between show on the home screen as the figure takes shape.
+  if (stage <= shown || stage < 2) return false;  // same shape, broken streak, or just the first fold
   inkpop::playFoldAnimation(ui, shown, stage, streak);
   screen = Screen::Fold;
   return true;

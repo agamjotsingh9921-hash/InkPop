@@ -17,6 +17,9 @@ const char* origamiNextName(int stage);
 
 // Draws the stage's figure scaled to `size` x `size` at (x, y).
 void drawOrigami(Ui& ui, int stage, int16_t x, int16_t y, int16_t size);
+// The figure for a streak: finished figures whole, and on the days between,
+// the next figure taking shape (a little more each day).
+void drawOrigamiProgress(Ui& ui, uint16_t streak, int16_t x, int16_t y, int16_t size);
 
 // The fold animation shown when the streak reaches a new stage: the old
 // figure folds away and the new one opens up, with a caption. Presents
