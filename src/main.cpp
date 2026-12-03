@@ -1811,18 +1811,12 @@ void loop() {
           ui.presentAsync();
         }
       } else {
-        // Finger lifted. Go to takes you there right away; other sliders
-        // show their new value.
-        const MenuHit lifted = menuDrag;
+        // Finger lifted: show the new value. A new Go to spot is used when
+        // Done (or Go) is pressed, so the slider can be set without jumping.
         menuDrag = MenuHit::None;
         menuDrawnValue = -1;
-        if (lifted == MenuHit::GotoPercent && menu.gotoPercent != menuGotoStart) {
-          inkpop::MenuTap go;
-          go.hit = MenuHit::Go;
-          handleMenuTap(go);
-        } else {
-          showMenu();
-        }
+        inkpop::drawReaderMenu(ui, menu);  // the page under the menu hasn't changed
+        ui.present();
       }
       delay(10);
       return;

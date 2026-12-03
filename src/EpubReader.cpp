@@ -154,6 +154,11 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   findCover();
   builtin_ = coverHref_ == nullptr ? builtinCoverFor(path) : nullptr;
   loadSizes();
+  sizesChecked_ = 0;
+  // Read the sizes of chapters prepared earlier right away (quick: one small
+  // read each), so the first page already shows the right progress.
+  while (fillKnownSizes()) {
+  }
   measureChapters();
 
   // Resume at a saved position when there is one.
@@ -321,7 +326,32 @@ void EpubReader::stopBackground() {
   bgSpine_ = -1;
 }
 
+bool EpubReader::fillKnownSizes() {
+  // Chapters laid out earlier (for example by an older InkPop) are already
+  // saved, but their text size isn't known yet: read it from the saved file,
+  // a few chapters per call, so progress stops guessing from file sizes.
+  if (chars_.empty() || sizesChecked_ >= chars_.size()) return false;
+  const size_t keepMark = scratch_.mark();
+  for (int k = 0; k < 4 && sizesChecked_ < chars_.size(); ++k, ++sizesChecked_) {
+    const size_t s = sizesChecked_;
+    if (chars_[s] != kUnknownChars) continue;
+    char name[64];
+    pageCacheName(static_cast<uint16_t>(s), generation_, name, sizeof(name));
+    PageCacheReader reader;
+    if (reader.open(cache_, name, generation_, scratch_) == BookStatus::Ok) chars_[s] = reader.totalChars();
+    scratch_.release(keepMark);
+    if (chars_[s] != kUnknownChars) charsDirty_ = true;
+  }
+  scratch_.release(keepMark);
+  if (sizesChecked_ >= chars_.size()) {
+    measureChapters();
+    if (charsDirty_) saveSizes();
+  }
+  return true;
+}
+
 bool EpubReader::backgroundWork() {
+  if (fillKnownSizes()) return true;
 #if INKPOP_LITE
   return false;
 #else
@@ -1121,12 +1151,17 @@ void EpubReader::measureChapters() {
       knownBytes += bytes[s];
     }
   }
+  // The book starts at the first page with text: a cover page and any files
+  // in front of it that hold no text (picture pages, empty or style-only
+  // files, which can be huge) count for nothing, so the first page reads 0%.
+  size_t start = firstChapter();
+  while (start < n && chars_[start] == 0) ++start;
   uint32_t total = 0;
   for (size_t s = 0; s < n; ++s) {
     spineStart_[s] = total;
-    // A cover page in front counts for nothing; the others at least a little,
-    // so a picture page still moves the needle.
-    if (s < firstChapter()) continue;
+    // The others count at least a little, so a picture page still moves the
+    // needle.
+    if (s < start) continue;
     uint32_t w = chars_[s];
     if (w == kUnknownChars) {
       // Not laid out yet: text is roughly half the file in most books.

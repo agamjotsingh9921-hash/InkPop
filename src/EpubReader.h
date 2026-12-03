@@ -190,6 +190,8 @@ class EpubReader {
   std::vector<uint32_t> chars_;
   bool charsDirty_ = false;
   void loadSizes();
+  size_t sizesChecked_ = 0;  // chapters whose saved size has been looked up
+  bool fillKnownSizes();     // reads sizes of chapters prepared earlier; true while working
   void saveSizes();
   // Background layout of the chapters not prepared yet (not on the X3).
   freeink::book::ChapterLayoutSession bgSession_;
