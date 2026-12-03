@@ -37,6 +37,8 @@ void forgetThumb(const char* bookPath);
 void markNoCover(const char* bookPath);
 // Saves the cover currently on screen as the thumbnail for `bookPath`.
 void saveThumbFromScreen(Ui& ui, const char* bookPath);
+// Saves the kThumbW x kThumbH pixels at (x0, y0) on screen as the thumbnail.
+void saveThumbRegion(Ui& ui, const char* bookPath, int16_t x0, int16_t y0);
 bool hasThumb(const char* bookPath);
 // Draws the saved thumbnail at (x, y); false if there is none.
 bool drawThumb(Ui& ui, const char* bookPath, int16_t x, int16_t y);

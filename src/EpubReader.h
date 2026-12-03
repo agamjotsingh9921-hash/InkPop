@@ -9,6 +9,7 @@
 #include <FreeInkBook.h>
 #include <WString.h>
 #include <cache/PageCache.h>
+#include <layout/ChapterLayout.h>
 #include <render/TtfFont.h>
 #include <text/Hyphenator.h>
 
@@ -26,6 +27,10 @@ class EpubReader {
   // `percent` goes 0..100.
   using BusyCallback = void (*)(const char* message, int percent);
 
+  // Lays out one more piece of a chapter that isn't prepared yet, so the
+  // whole book gets ready while it's being read (call when idle). Returns
+  // true while there is more to do.
+  bool backgroundWork();
   bool begin();  // allocates memory and loads the fonts (again after release on the X3)
   // Page size in portrait pixels (the screen's size); call before begin().
   static void setPageSize(int16_t w, int16_t h) {
@@ -64,8 +69,10 @@ class EpubReader {
   bool jumpToPercent(int percent);
   bool jumpTo(const ReadingPosition& pos);  // e.g. a bookmark
   const char* chapterTitle() const;  // current chapter's name, or ""
-  uint32_t chapterPage() const { return page_; }
-  uint32_t chapterPages() const { return chapter_.pageCount(); }
+  // Page within the current chapter (as the contents list counts chapters,
+  // even when several share one file of the book) and that chapter's length.
+  uint32_t chapterPage() const;
+  uint32_t chapterPages() const;
   bool onCover() const { return onCover_; }
 
   // --- Highlights ---------------------------------------------------------
@@ -96,6 +103,9 @@ class EpubReader {
   bool prepareBook();                // lays out every chapter not cached yet
   void findCover();
   void renderCover(Ui& ui);
+  // Draws the book's cover picture into `area`: filling it (cropping at most
+  // maxCropPct of the picture) or, with fill false, whole. False if it can't.
+  bool drawCoverImage(Ui& ui, const freeink::ui::Rect& area, bool fill, int maxCropPct);
   size_t firstChapter() const;       // first readable chapter (skips a cover-only one)
   int spineForHref(const char* href) const;
 
@@ -124,6 +134,7 @@ class EpubReader {
   static constexpr size_t kGlyphArena = 96 * 1024;  // per face
   static constexpr int kFaces = 8;
 #endif
+  static constexpr size_t kBgParseArena = 96 * 1024;  // background layout: inflate + XML
   void release();  // frees the working memory (X3, between books)
   void* mem_[3 + 8] = {};
 
@@ -161,7 +172,34 @@ class EpubReader {
   // so progress counts long chapters for more than title pages: spineStart_[s]
   // is the size of all chapters before s; the last entry is the whole book.
   std::vector<uint32_t> spineStart_;
+  // Which file of the book each contents entry is in (-1 = none); filled on
+  // first use after opening.
+  mutable std::vector<int16_t> tocSpine_;
+  int tocSpine(size_t i) const;
+  int tocPage(size_t i) const;  // first page of entry i in the loaded file, or -1
+  void chapterRange(uint32_t* first, uint32_t* end) const;
   void measureChapters();
+  // Empty pages are passed over when turning pages (at most this many in a row).
+  static constexpr int kMaxBlankSkip = 12;
+  bool pageBlank(uint32_t index);
+  bool stepPage();  // to the next page, into the next chapter at the end
+  void markMissingPictures(Ui& ui, const freeink::book::Page& page);
+  // Characters of text in each chapter once laid out (all ones = not known yet).
+  // They don't depend on the text size, so they're kept in one small file per
+  // book ("sizes") and survive layout changes.
+  std::vector<uint32_t> chars_;
+  bool charsDirty_ = false;
+  void loadSizes();
+  void saveSizes();
+  // Background layout of the chapters not prepared yet (not on the X3).
+  freeink::book::ChapterLayoutSession bgSession_;
+  freeink::book::PageCacheWriter bgWriter_;
+  freeink::book::Arena bgScratch_;
+  freeink::book::Arena bgParse_;
+  void* bgMem_[2] = {};
+  int bgSpine_ = -1;        // chapter being laid out in the background, or -1
+  bool bgAllDone_ = false;  // every chapter is prepared
+  void stopBackground();    // abandons a half-done background chapter
   // How far through the current chapter the page ends (0..65536).
   uint32_t chapterFraction() const;
 

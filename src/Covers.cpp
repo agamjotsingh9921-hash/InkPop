@@ -191,6 +191,21 @@ void drawPlainCover(Ui& ui, Rect area, const char* title, const char* author) {
   }
 }
 
+namespace {
+void writeThumb(const char* bookPath, const uint8_t* bits) {
+  if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
+  char path[48];
+  cardPath(bookPath, "thm", path, sizeof(path));
+  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
+  if (f) {
+    f.write(bits, kThumbBytes);
+    f.close();
+  } else {
+    Serial.printf("[inkpop] cannot write thumbnail %s\n", path);
+  }
+}
+}  // namespace
+
 void saveThumbFromScreen(Ui& ui, const char* bookPath) {
   uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
   if (bits == nullptr) return;
@@ -256,16 +271,22 @@ void saveThumbFromScreen(Ui& ui, const char* bookPath) {
       }
     }
   }
-  if (!SdMan.exists("/.inkpop/pos")) SdMan.mkdir("/.inkpop/pos", true);
-  char path[48];
-  cardPath(bookPath, "thm", path, sizeof(path));
-  FsFile f = SdMan.open(path, O_WRONLY | O_CREAT | O_TRUNC);
-  if (f) {
-    f.write(bits, kThumbBytes);
-    f.close();
-  } else {
-    Serial.printf("[inkpop] cannot write thumbnail %s\n", path);
+  writeThumb(bookPath, bits);
+  freeLarge(bits);
+}
+
+void saveThumbRegion(Ui& ui, const char* bookPath, int16_t x0, int16_t y0) {
+  uint8_t* bits = static_cast<uint8_t*>(allocLarge(kThumbBytes));
+  if (bits == nullptr) return;
+  memset(bits, 0xFF, kThumbBytes);
+  for (int16_t y = 0; y < kThumbH; ++y) {
+    for (int16_t x = 0; x < kThumbW; ++x) {
+      if (getPixel(ui, static_cast<int16_t>(x0 + x), static_cast<int16_t>(y0 + y))) {
+        bits[y * (kThumbW / 8) + x / 8] &= static_cast<uint8_t>(~(0x80 >> (x % 8)));
+      }
+    }
   }
+  writeThumb(bookPath, bits);
   freeLarge(bits);
 }
 

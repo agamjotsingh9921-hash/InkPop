@@ -36,6 +36,8 @@ class Ui {
 
   void clear() { canvas_->fill(Rect{0, 0, width(), height()}, Paint::solid(Color::White)); }
   void text(Rect r, const char* s, Font f, TextAlign align = TextAlign::Left, bool inverted = false);
+  // Faux bold: drawn twice, one pixel apart.
+  void boldText(Rect r, const char* s, Font f, TextAlign align = TextAlign::Left, bool inverted = false);
   void fill(Rect r, Color c) { canvas_->fill(r, Paint::solid(c)); }
   void hline(int16_t x, int16_t y, int16_t w, uint8_t thickness = 1);
 

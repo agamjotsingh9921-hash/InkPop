@@ -88,6 +88,8 @@ inkpop::ReadingSettings settings;
 inkpop::MenuState menu;
 bool menuOpen = false;
 inkpop::MenuHit menuDrag = inkpop::MenuHit::None;
+int menuGotoStart = -1;  // Go to value when the menu opened
+int menuDrawnValue = -1;  // slider value last drawn while dragging
 std::vector<inkpop::Bookmark> marks;  // bookmarks of the open book
 std::vector<inkpop::Highlight> highlights;  // highlights of the open book
 // Highlighting: 0 = off, 1 = tap the first word, 2 = tap the last word, 3 = save?
@@ -477,7 +479,8 @@ void renderBook() {
   }
 }
 
-// Shown while a book is prepared the first time it opens: a message and a bar.
+// Shown while a book or chapter is prepared: a message, and a bar when the
+// share done is known.
 void showBusy(const char* message, int percent) {
   ui.clear();
   const int16_t w = ui.width();
@@ -490,7 +493,7 @@ void showBusy(const char* message, int percent) {
     const int16_t filled = static_cast<int16_t>(bar.width * percent / 100);
     if (filled > 0) ui.canvas().fill(Rect{bar.x, bar.y, filled < 18 ? 18 : filled, bar.height}, inkpop::Paint::solid(Color::Black), 9);
     ui.text(Rect{kPad, static_cast<int16_t>(y + 84), static_cast<int16_t>(w - 2 * kPad), 24},
-            "Only the first time you open a book", inkpop::FontSmall, TextAlign::Center);
+            "Only once for each text size and font", inkpop::FontSmall, TextAlign::Center);
   }
   ui.present();
 }
@@ -1110,6 +1113,7 @@ void showMenu() {
 void openMenu() {
   menu.draft = settings;
   menu.gotoPercent = epub.percent();
+  menuGotoStart = menu.gotoPercent;
   menu.chapter = epub.chapterTitle();
   menu.chapterCount = epub.tocCount();
   marks = inkpop::loadBookmarks(currentBook.c_str());
@@ -1453,9 +1457,10 @@ void setup() {
     if (prefs.begin("inkpop", false)) {
       // Version 3: thumbnails trimmed to the picture; books without a cover
       // picture get a title cover. Make every book's thumbnail again.
-      if (prefs.getUChar("coverVer", 1) < 3) {
+      // Version 4: drawn straight at thumbnail size (smoother, less grainy).
+      if (prefs.getUChar("coverVer", 1) < 4) {
         for (const Book& b : library.books()) inkpop::forgetThumb(b.path.c_str());
-        prefs.putUChar("coverVer", 3);
+        prefs.putUChar("coverVer", 4);
       }
       prefs.end();
     }
@@ -1642,7 +1647,14 @@ void handleMenuTap(const inkpop::MenuTap& hit) {
   switch (hit.hit) {
     case MenuHit::None: break;
     case MenuHit::Done:
-    case MenuHit::Outside: closeMenu(); break;
+    case MenuHit::Outside:
+      // A new Go to position counts even without pressing Go.
+      if (menu.gotoPercent != menuGotoStart) {
+        if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
+      } else {
+        closeMenu();
+      }
+      break;
     case MenuHit::Go:
       if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
       break;
@@ -1793,21 +1805,32 @@ void loop() {
         applyMenuHit(t);
         // Follow the finger: redraw the menu (it covers its own area) as soon
         // as the panel is free, refreshing in the background.
-        static int menuDrawnValue = -1;
         if (t.value != menuDrawnValue && !ui.busy()) {
           menuDrawnValue = t.value;
           inkpop::drawReaderMenu(ui, menu);
           ui.presentAsync();
         }
       } else {
-        menuDrag = MenuHit::None;  // finger lifted: show the new value
-        showMenu();
+        // Finger lifted. Go to takes you there right away; other sliders
+        // show their new value.
+        const MenuHit lifted = menuDrag;
+        menuDrag = MenuHit::None;
+        menuDrawnValue = -1;
+        if (lifted == MenuHit::GotoPercent && menu.gotoPercent != menuGotoStart) {
+          inkpop::MenuTap go;
+          go.hit = MenuHit::Go;
+          handleMenuTap(go);
+        } else {
+          showMenu();
+        }
       }
       delay(10);
       return;
     }
     if (power || home || (swiped && swipeEnd.y > swipeStart.y + 40)) {
-      closeMenu();
+      inkpop::MenuTap done;
+      done.hit = MenuHit::Done;
+      handleMenuTap(done);
     } else if (tapped) {
       const inkpop::MenuTap hit = inkpop::readerMenuHit(ui, menu, tap.x, tap.y);
       handleMenuTap(hit);
@@ -2236,5 +2259,10 @@ void loop() {
   }
 
   makeMissingCovers();
+  // While reading and nothing is pressed, prepare the rest of the book a few
+  // pages at a time, so later chapters open straight away.
+  if (screen == Screen::Reader && readingEpub && !menuOpen && !shadeOpen && millis() - lastActivity > 600) {
+    epub.backgroundWork();
+  }
   delay(10);
 }

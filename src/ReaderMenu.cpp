@@ -48,20 +48,35 @@ bool inside(const Rect& r, int16_t x, int16_t y, int16_t slop = 0) {
   return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
 }
 
+// Same look as the front light sliders: a slim track filled up to a round knob.
+constexpr int16_t kTrackH = 14;
+constexpr int16_t kKnobR = 14;
+
 int valueAt(const Rect& bar, int16_t x, int lo) {
-  int v = lo + ((x - bar.x) * (100 - lo) + bar.width / 2) / bar.width;
+  // Matches where slider() draws the knob: the track's ends sit a knob-radius in.
+  const int usable = bar.width - 2 * kKnobR;
+  int v = lo + ((x - bar.x - kKnobR) * (100 - lo) + usable / 2) / usable;
   return v < lo ? lo : (v > 100 ? 100 : v);
 }
 
-void slider(Ui& ui, const Rect& bar, const char* label, const char* value, int fill) {
+void slider(Ui& ui, const Rect& bar, const char* label, const char* value, int fill, int lo = 1) {
   const int16_t lh = ui.lineHeight(FontUi);
   const Rect labelRow{bar.x, static_cast<int16_t>(bar.y - lh - 6), bar.width, lh};
   ui.text(labelRow, label, FontUi);
   ui.text(labelRow, value, FontUi, TextAlign::Right);
-  ui.canvas().fill(bar, Paint::solid(Color::White), kBarH / 2);
-  const int16_t filled = static_cast<int16_t>(bar.width * fill / 100);
-  ui.canvas().fill(Rect{bar.x, bar.y, filled < kBarH ? kBarH : filled, bar.height}, Paint::solid(Color::Black), kBarH / 2);
-  ui.canvas().stroke(bar, Paint::solid(Color::Black), 2, kBarH / 2);
+  ui.fill(bar, Color::White);
+  if (fill < lo) fill = lo;
+  if (fill > 100) fill = 100;
+  const int16_t usable = static_cast<int16_t>(bar.width - 2 * kKnobR);
+  const int16_t knobX = static_cast<int16_t>(bar.x + kKnobR + usable * (fill - lo) / (100 - lo));
+  const Rect track{bar.x, static_cast<int16_t>(bar.y + (bar.height - kTrackH) / 2), bar.width, kTrackH};
+  ui.canvas().fill(Rect{track.x, track.y, static_cast<int16_t>(knobX - track.x), track.height}, Paint::solid(Color::Black),
+                   kTrackH / 2);
+  ui.canvas().stroke(track, Paint::solid(Color::Black), 2, kTrackH / 2);
+  const Rect knob{static_cast<int16_t>(knobX - kKnobR), static_cast<int16_t>(bar.y + bar.height / 2 - kKnobR),
+                  static_cast<int16_t>(2 * kKnobR), static_cast<int16_t>(2 * kKnobR)};
+  ui.canvas().fill(knob, Paint::solid(Color::White), kKnobR);
+  ui.canvas().stroke(knob, Paint::solid(Color::Black), 3, kKnobR);
 }
 
 void button(Ui& ui, const Rect& r, const char* label, bool filled, bool round = false) {
@@ -101,7 +116,7 @@ void gotoTab(Ui& ui, const MenuState& st) {
   char v[8];
   snprintf(v, sizeof(v), "%d%%", st.gotoPercent);
   const Rect bar{kPad, static_cast<int16_t>(top(ui) + 108), contentW(ui), kBarH};
-  slider(ui, bar, "Go to", v, st.gotoPercent);
+  slider(ui, bar, "Go to", v, st.gotoPercent, 0);
   button(ui, goRect(ui), "Go", true, true);
   char chapters[40];
   snprintf(chapters, sizeof(chapters), "Chapters (%u)", static_cast<unsigned>(st.chapterCount));

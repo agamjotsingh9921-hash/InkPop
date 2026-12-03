@@ -54,21 +54,28 @@ void Ui::drawStatusBar(bool inverted) {
   const int16_t lh = lineHeight(FontSmall);
   const Rect bar{0, 0, w, kStatusBarH};
   fill(bar, inverted ? Color::Black : Color::White);
-  // Kept well inside the edges: the device's frame covers the outermost pixels.
-  constexpr int16_t kInset = 24;
-  const Rect row{kInset, static_cast<int16_t>((kStatusBarH - lh) / 2 + 4), static_cast<int16_t>(w - 2 * kInset), lh};
+  // Kept well inside the edges and low in the bar: the device's frame covers
+  // and shades the outermost pixels. Drawn bold so it stays easy to read.
+  constexpr int16_t kInset = 30;
+  const Rect row{kInset, static_cast<int16_t>(kStatusBarH - lh + 3), static_cast<int16_t>(w - 2 * kInset), lh};
   Date d;
   if (clock::now(&d)) {
     char date[16], time[16];
     clock::formatDate(d, date, sizeof(date));
     clock::formatTime(d, time, sizeof(time));
-    text(row, date, FontSmall, TextAlign::Left, inverted);
-    text(row, time, FontSmall, TextAlign::Center, inverted);
+    boldText(row, date, FontSmall, TextAlign::Left, inverted);
+    boldText(row, time, FontSmall, TextAlign::Center, inverted);
   }
   if (batteryText_ != nullptr) {
     const char* b = batteryText_();
-    if (b != nullptr) text(row, b, FontSmall, TextAlign::Right, inverted);
+    if (b != nullptr) boldText(row, b, FontSmall, TextAlign::Right, inverted);
   }
+}
+
+void Ui::boldText(Rect r, const char* s, Font f, TextAlign align, bool inverted) {
+  text(r, s, f, align, inverted);
+  r.x = static_cast<int16_t>(r.x + 1);
+  text(r, s, f, align, inverted);
 }
 
 void Ui::progressRing(int16_t cx, int16_t cy, int16_t radius, int16_t thickness, int percent) {
