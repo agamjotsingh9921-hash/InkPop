@@ -10,7 +10,8 @@ struct DeviceSettings {
   uint8_t refreshChoice = 2;  // index into kRefreshPages
   bool swapButtons = false;   // swap the page-turn buttons
   bool statusBar = true;      // clock and battery at the top while reading
-  bool coverSleep = true;     // sleep screen: book cover (else InkPop art)
+  bool coverSleep = true;     // (old setting, read once to set sleepPicture)
+  uint8_t sleepPicture = 0;   // sleep screen: 0 wallpaper (falls back to the book cover), 1 book cover, 2 InkPop art
   bool clock24 = false;       // 24-hour clock
   bool listLibrary = false;   // library as a text list (else bookshelves)
   bool dark = false;          // dark mode (also in the top panel on touch readers)

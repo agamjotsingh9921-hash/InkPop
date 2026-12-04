@@ -144,8 +144,10 @@ void handleUploadBody() {
     const String n = lower(name);
     if (!pinOk() || !safeName(name)) return;
     if (dir == "@sleep") {
-      if (!n.endsWith(".bmp")) return;
-      uploadPath = "/sleep.bmp";  // the sleep picture
+      // Pictures become sleep screen wallpapers.
+      if (!(n.endsWith(".bmp") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png"))) return;
+      if (!SdMan.exists("/wallpapers")) SdMan.mkdir("/wallpapers", true);
+      uploadPath = "/wallpapers/" + name;
     } else {
       if (!knownFolder(dir) || !(n.endsWith(".epub") || n.endsWith(".txt"))) return;
       if (dir.length() > 0 && !SdMan.exists(("/" + dir).c_str())) SdMan.mkdir(("/" + dir).c_str(), true);

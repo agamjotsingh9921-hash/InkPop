@@ -560,6 +560,59 @@ void EpubReader::renderCover(Ui& ui) {
   }
 }
 
+namespace {
+// A single picture file seen through the engine's container interface: the
+// file itself is the one (stored) entry.
+class OneFileCatalog : public ZipCatalog {
+ public:
+  explicit OneFileCatalog(uint32_t size) : entry_(ZipEntryReader::rawEntry(size)) {}
+  const ZipEntry* find(const char*) const override { return &entry_; }
+  const ZipEntry* findByHash(uint32_t) const override { return &entry_; }
+
+ private:
+  ZipEntry entry_;
+};
+}  // namespace
+
+bool EpubReader::drawPictureFile(Ui& ui, const char* path) {
+  if (!ready_ && !begin()) return false;
+  SdBookSource file;
+  if (!file.open(path)) return false;
+  const OneFileCatalog catalog(static_cast<uint32_t>(file.size()));
+  const ZipEntry* entry = catalog.find(path);
+  ImageInfo info;
+  scratch_.reset();
+  if (probeImage(file, *entry, scratch_, &info) != BookStatus::Ok || info.kind == ImageInfo::Kind::Unknown ||
+      info.width == 0 || info.height == 0) {
+    file.close();
+    return false;
+  }
+  const freeink::ui::Rect screen{0, 0, ui.width(), ui.height()};
+  bool ok = false;
+  for (int pass = 0; pass < 2 && !ok; ++pass) {
+    const bool fill = pass == 0;  // fill the screen if only a little is cut off, else whole
+    const int32_t aw = screen.width, ah = screen.height;
+    int32_t w = aw, h = static_cast<int32_t>(info.height) * aw / info.width;
+    if (fill ? h < ah : h > ah) {
+      h = ah;
+      w = static_cast<int32_t>(info.width) * ah / info.height;
+    }
+    if (fill) {
+      const int32_t cut = w > aw ? (w - aw) * 100 / w : (h > ah ? (h - ah) * 100 / h : 0);
+      if (cut > 15) continue;
+    }
+    ui.clear();
+    PageImage image{path, static_cast<int16_t>((aw - w) / 2), static_cast<int16_t>((ah - h) / 2), static_cast<uint16_t>(w),
+                    static_cast<uint16_t>(h)};
+    makeCoverTone();
+    CoverTarget target{ui.framebuffer(), ui.panelHeight(), ui.panelWidthBytes(), image.x, image.y, screen};
+    scratch_.reset();
+    ok = ImageRenderer::render(file, catalog, image, scratch_, coverRow, &target) == BookStatus::Ok;
+  }
+  file.close();
+  return ok;
+}
+
 bool EpubReader::drawCoverImage(Ui& ui, const freeink::ui::Rect& area, bool fill, int maxCropPct) {
   const ZipEntry* entry = book_.zip().find(coverHref_);
   ImageInfo info;

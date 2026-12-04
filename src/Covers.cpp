@@ -394,8 +394,10 @@ bool drawThumbFullScreen(Ui& ui, const char* bookPath) {
   return true;
 }
 
-bool drawSleepPicture(Ui& ui) {
-  FsFile f = SdMan.open("/sleep.bmp", O_RDONLY);
+bool drawSleepPicture(Ui& ui) { return drawBmpFile(ui, "/sleep.bmp"); }
+
+bool drawBmpFile(Ui& ui, const char* path) {
+  FsFile f = SdMan.open(path, O_RDONLY);
   if (!f) return false;
   uint8_t h[54];
   if (f.read(h, sizeof(h)) != static_cast<int>(sizeof(h)) || h[0] != 'B' || h[1] != 'M') {

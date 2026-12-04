@@ -12,6 +12,8 @@ void DeviceSettings::load() {
   swapButtons = p.getBool("stSwap", swapButtons);
   statusBar = p.getBool("stBar", statusBar);
   coverSleep = p.getBool("stCoverSl", coverSleep);
+  // Before 1.2 there were two choices (book cover / InkPop art).
+  sleepPicture = p.getUChar("stSleepPic", coverSleep ? 0 : 2);
   clock24 = p.getBool("st24h", clock24);
   listLibrary = p.getBool("stList", listLibrary);
   dark = p.getBool("dark", dark);
@@ -28,6 +30,7 @@ void DeviceSettings::save() const {
   p.putBool("stSwap", swapButtons);
   p.putBool("stBar", statusBar);
   p.putBool("stCoverSl", coverSleep);
+  p.putUChar("stSleepPic", sleepPicture);
   p.putBool("st24h", clock24);
   p.putBool("stList", listLibrary);
   p.putBool("dark", dark);

@@ -51,6 +51,8 @@ void drawCoverSmall(Ui& ui, const char* bookPath, const char* title, const char*
 // Draws the saved thumbnail at double size, filling the screen (sleep screen).
 bool drawThumbFullScreen(Ui& ui, const char* bookPath);
 
+// Draws a BMP file from the SD card fitted to the screen (same formats as below).
+bool drawBmpFile(Ui& ui, const char* path);
 // Draws /sleep.bmp from the SD card, fitted to the screen. Supports
 // uncompressed BMP images with 8, 24 or 32 bits per pixel.
 bool drawSleepPicture(Ui& ui);

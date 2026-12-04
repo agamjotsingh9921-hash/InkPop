@@ -109,6 +109,11 @@ class EpubReader {
   // Draws the book's cover picture into `area`: filling it (cropping at most
   // maxCropPct of the picture) or, with fill false, whole. False if it can't.
   bool drawCoverImage(Ui& ui, const freeink::ui::Rect& area, bool fill, int maxCropPct);
+ public:
+  // Draws a JPG or PNG file from the SD card over the whole screen (wallpapers),
+  // filling it when the shape is close, else whole. False if it can't.
+  bool drawPictureFile(Ui& ui, const char* path);
+ private:
   size_t firstChapter() const;       // first readable chapter (skips a cover-only one)
   int spineForHref(const char* href) const;
 

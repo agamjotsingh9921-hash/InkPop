@@ -17,7 +17,7 @@ const Row kRows[kSettingsRows] = {
     {"Full refresh every", 4, {"page", "5", "10", "20"}},
     {"Page-turn buttons", 2, {"Normal", "Swapped"}},
     {"Clock & battery while reading", 2, {"Show", "Hide"}},
-    {"Sleep screen", 2, {"Book cover", "InkPop art"}},
+    {"Sleep screen", 3, {"Wallpaper", "Book cover", "InkPop"}},
     {"Clock", 2, {"12-hour", "24-hour"}},
     {"Library view", 2, {"Bookshelves", "List"}},
     {"Dark mode", 2, {"Off", "On"}},
@@ -29,7 +29,7 @@ int current(const DeviceSettings& s, int row) {
     case 1: return s.refreshChoice;
     case 2: return s.swapButtons ? 1 : 0;
     case 3: return s.statusBar ? 0 : 1;
-    case 4: return s.coverSleep ? 0 : 1;
+    case 4: return s.sleepPicture;
     case 5: return s.clock24 ? 1 : 0;
     case 6: return s.listLibrary ? 1 : 0;
     case 7: return s.dark ? 1 : 0;
@@ -117,7 +117,7 @@ void applySetting(DeviceSettings& s, int row, int option) {
     case 1: s.refreshChoice = static_cast<uint8_t>(option); break;
     case 2: s.swapButtons = option == 1; break;
     case 3: s.statusBar = option == 0; break;
-    case 4: s.coverSleep = option == 0; break;
+    case 4: s.sleepPicture = static_cast<uint8_t>(option); break;
     case 5: s.clock24 = option == 1; break;
     case 6: s.listLibrary = option == 1; break;
     case 7: s.dark = option == 1; break;

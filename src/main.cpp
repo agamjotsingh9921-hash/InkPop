@@ -29,6 +29,7 @@
 #include "BeamScreen.h"
 #include "Highlights.h"
 #include "Origami.h"
+#include <SDCardManager.h>
 #include "PickScreen.h"
 #include "SettingsScreen.h"
 #include "ShelfScreen.h"
@@ -212,10 +213,55 @@ void setFinished(bool finished) {
 
 // Sleep screen: your own /sleep.bmp, else the cover of the book you're
 // reading, else InkPop's sleep image. A small label says it's asleep.
+// The next picture from the "wallpapers" folder (JPG, PNG or BMP), a
+// different one each time the reader sleeps. False if there are none.
+bool drawNextWallpaper() {
+  std::vector<String> pictures;
+  FsFile dir = SdMan.open("/wallpapers", O_RDONLY);
+  if (!dir || !dir.isDir()) return false;
+  FsFile entry;
+  char name[128];
+  while (pictures.size() < 200 && entry.openNext(&dir, O_RDONLY)) {
+    entry.getName(name, sizeof(name));
+    const bool isDir = entry.isDir();
+    entry.close();
+    String n(name);
+    n.toLowerCase();
+    if (isDir || name[0] == '.') continue;
+    if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".bmp")) {
+      pictures.push_back(String("/wallpapers/") + name);
+    }
+  }
+  dir.close();
+  if (pictures.empty()) return false;
+  std::sort(pictures.begin(), pictures.end(), [](const String& a, const String& b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  Preferences prefs;
+  uint16_t next = 0;
+  if (prefs.begin("inkpop", false)) next = prefs.getUShort("wpNext", 0);
+  // Try each picture once from the next one on (a broken file is skipped).
+  for (size_t k = 0; k < pictures.size(); ++k) {
+    const size_t i = (next + k) % pictures.size();
+    String lower = pictures[i];
+    lower.toLowerCase();
+    ui.clear();
+    const bool ok = lower.endsWith(".bmp") ? inkpop::drawBmpFile(ui, pictures[i].c_str())
+                                           : epub.drawPictureFile(ui, pictures[i].c_str());
+    if (ok) {
+      prefs.putUShort("wpNext", static_cast<uint16_t>((i + 1) % pictures.size()));
+      prefs.end();
+      return true;
+    }
+  }
+  prefs.end();
+  return false;
+}
+
 void drawSleepScreen() {
   ui.clear();
-  bool drawn = inkpop::drawSleepPicture(ui);
-  if (!drawn && device.coverSleep && lastBookIndex >= 0) drawn = inkpop::drawThumbFullScreen(ui, library.books()[lastBookIndex].path.c_str());
+  // 0: wallpaper (or the old /sleep.bmp), then the book cover; 1: book cover; 2: InkPop art.
+  bool drawn = false;
+  if (device.sleepPicture == 0) drawn = drawNextWallpaper() || inkpop::drawSleepPicture(ui);
+  if (!drawn && device.sleepPicture <= 1 && lastBookIndex >= 0) drawn = inkpop::drawThumbFullScreen(ui, library.books()[lastBookIndex].path.c_str());
   if (!drawn) {
     showImage(kSleepScreen);
     return;
