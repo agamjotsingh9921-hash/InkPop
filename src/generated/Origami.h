@@ -17,11 +17,11 @@ inline constexpr uint8_t kOrigami7[] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 inline constexpr OrigamiStage kOrigami[kOrigamiStages] = {
     {0, "Blank sheet", kOrigami0},
     {1, "First fold", kOrigami1},
-    {3, "Paper hat", kOrigami2},
-    {7, "Paper boat", kOrigami3},
-    {14, "Paper fox", kOrigami4},
-    {30, "Paper crane", kOrigami5},
-    {60, "Paper swan", kOrigami6},
-    {100, "Paper dragon", kOrigami7},
+    {4, "Paper hat", kOrigami2},
+    {10, "Paper boat", kOrigami3},
+    {21, "Paper fox", kOrigami4},
+    {45, "Paper crane", kOrigami5},
+    {90, "Paper swan", kOrigami6},
+    {150, "Paper dragon", kOrigami7},
 };
 }  // namespace inkpop

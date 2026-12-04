@@ -63,11 +63,20 @@ void stat(Ui& ui, const Rect& col, int row, const char* value, const char* label
 
 // The Origami Fold streak: the paper figure with the streak and the next fold.
 constexpr int16_t kOrigamiH = 84;
-void streakBox(Ui& ui, int16_t y, uint16_t streak) {
+void streakBox(Ui& ui, int16_t y, uint16_t streak, int bestOrigami) {
   const int stage = origamiStageFor(streak);
   drawOrigamiProgress(ui, streak, kPad, y, kOrigamiH);
   const int16_t tx = static_cast<int16_t>(kPad + kOrigamiH + 12);
-  const int16_t tw = static_cast<int16_t>(ui.width() - tx - kPad);
+  constexpr int16_t kBadge = 54;  // your best figure, at the right
+  const bool badge = bestOrigami >= 1;
+  const int16_t tw = static_cast<int16_t>(ui.width() - tx - kPad - (badge ? kBadge + 10 : 0));
+  if (badge) {
+    const int16_t bx = static_cast<int16_t>(ui.width() - kPad - kBadge);
+    drawOrigami(ui, bestOrigami, bx, static_cast<int16_t>(y + 2), kBadge);
+    ui.text(Rect{static_cast<int16_t>(bx - 8), static_cast<int16_t>(y + kBadge + 4), static_cast<int16_t>(kBadge + 16),
+                 ui.lineHeight(FontSmall)},
+            "Best", FontSmall, TextAlign::Center);
+  }
   char text[64];
   if (streak == 0) {
     snprintf(text, sizeof(text), "No streak yet");
@@ -154,7 +163,7 @@ void drawHome(Ui& ui, const HomeView& view) {
             FontSmall);
   }
   ui.progressRing(static_cast<int16_t>(w - kPad - 12), static_cast<int16_t>(y + 10), 12, 4, view.card.percent);
-  streakBox(ui, static_cast<int16_t>(continueRect(ui).y - kOrigamiH - 10), view.streak);
+  streakBox(ui, static_cast<int16_t>(continueRect(ui).y - kOrigamiH - 10), view.streak, view.bestOrigami);
 
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);
@@ -182,11 +191,19 @@ HomeHit homeHit(const Ui& ui, bool hasBook, int16_t x, int16_t y) {
   return HomeHit::None;
 }
 
+// Stats page bottom: Achievements (left, wider) and Origami (right).
 Rect achievementsRect(const Ui& ui) {
-  return Rect{kPad, static_cast<int16_t>(ui.height() - 66), static_cast<int16_t>(ui.width() - 2 * kPad), 52};
+  const int16_t w = static_cast<int16_t>((ui.width() - 2 * kPad - 12) * 3 / 5);
+  return Rect{kPad, static_cast<int16_t>(ui.height() - 66), w, 52};
+}
+Rect origamiRect(const Ui& ui) {
+  const Rect a = achievementsRect(ui);
+  const int16_t x = static_cast<int16_t>(a.x + a.width + 12);
+  return Rect{x, a.y, static_cast<int16_t>(ui.width() - kPad - x), a.height};
 }
 
 bool statsAchievementsHit(const Ui& ui, int16_t x, int16_t y) { return inside(achievementsRect(ui), x, y); }
+bool statsOrigamiHit(const Ui& ui, int16_t x, int16_t y) { return inside(origamiRect(ui), x, y); }
 
 void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current, int achieved, int achievements) {
   ui.clear();
@@ -239,8 +256,9 @@ void drawStatsPage(Ui& ui, const GlobalStats& g, const HomeView& current, int ac
   y = static_cast<int16_t>(y + 7 * 26 + 8);
 
   char ach[48];
-  snprintf(ach, sizeof(ach), "Achievements  %d / %d", achieved, achievements);
+  snprintf(ach, sizeof(ach), "Achievements %d/%d", achieved, achievements);
   button(ui, achievementsRect(ui), ach, true);
+  button(ui, origamiRect(ui), "Origami", false);
   if (current.bookPath != nullptr && y + 40 < achievementsRect(ui).y) {
     char line[96];
     char read[16];

@@ -78,7 +78,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam, BookActions, ConfirmDelete };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam, BookActions, ConfirmDelete, Origami };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -525,6 +525,44 @@ const char* batteryText() {
 
 bool hasCurrentBook() { return lastBookIndex >= 0; }
 
+// Your "best" figure: the one chosen in the collection if it's earned,
+// otherwise the best one earned so far (-1 before the first fold).
+int origamiChoice() {
+  Preferences prefs;
+  int chosen = -1;
+  if (prefs.begin("inkpop", true)) {
+    chosen = prefs.getChar("oriBest", -1);
+    prefs.end();
+  }
+  return chosen;
+}
+int bestOrigami(uint16_t bestStreak) {
+  if (bestStreak == 0) return -1;
+  const int chosen = origamiChoice();
+  if (chosen >= 0 && chosen < inkpop::origamiCount() && bestStreak >= inkpop::origamiDays(chosen)) return chosen;
+  return inkpop::origamiStageFor(bestStreak);
+}
+
+int origamiFocus = 0;  // buttons-only: the figure with the focus frame
+void showOrigami() {
+  screen = Screen::Origami;
+  inkpop::GlobalStats g;
+  inkpop::loadGlobalStats(&g);
+  inkpop::drawOrigamiCollection(ui, g.bestStreak, bestOrigami(g.bestStreak), buttonsOnly() ? origamiFocus : -1);
+  ui.present();
+}
+// Makes an earned figure your best (does nothing for one not earned yet).
+void chooseOrigami(int stage) {
+  inkpop::GlobalStats g;
+  inkpop::loadGlobalStats(&g);
+  if (stage < 0 || stage >= inkpop::origamiCount() || g.bestStreak < inkpop::origamiDays(stage) || g.bestStreak == 0) return;
+  Preferences prefs;
+  if (prefs.begin("inkpop", false)) {
+    prefs.putChar("oriBest", static_cast<int8_t>(stage));
+    prefs.end();
+  }
+}
+
 inkpop::HomeView homeView() {
   inkpop::HomeView view{};
   view.focus = buttonsOnly() ? homeFocus : -1;
@@ -540,6 +578,7 @@ inkpop::HomeView homeView() {
     inkpop::Date now;
     const uint32_t today = inkpop::clock::now(&now) ? inkpop::clock::dayNumber(now) + 1 : 0;
     view.streak = today != 0 && g.lastDay + 1 >= today ? g.streak : 0;
+    view.bestOrigami = bestOrigami(g.bestStreak);
   }
   return view;
 }
@@ -1970,7 +2009,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && screen != Screen::Origami && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -2116,9 +2155,15 @@ void loop() {
     }
 
     case Screen::Stats:
-      if (tapped && inkpop::statsAchievementsHit(ui, tap.x, tap.y)) {
+      if (tapped && inkpop::statsOrigamiHit(ui, tap.x, tap.y)) {
+        origamiFocus = 0;
+        showOrigami();
+      } else if (tapped && inkpop::statsAchievementsHit(ui, tap.x, tap.y)) {
         achievementsPage = 0;
         showAchievements();
+      } else if (buttonsOnly() && input.wasPressed(InputManager::BTN_DOWN)) {
+        origamiFocus = 0;  // side key down: the origami collection
+        showOrigami();
       } else if (right || power) {
         achievementsPage = 0;
         showAchievements();
@@ -2126,6 +2171,26 @@ void loop() {
         showHome();
       }
       break;
+
+    case Screen::Origami: {
+      const int n = inkpop::origamiCount();
+      if (home || (tapped && inkpop::origamiCollectionHit(ui, tap.x, tap.y) == -2)) {
+        showStats();
+      } else if (tapped) {
+        const int hit = inkpop::origamiCollectionHit(ui, tap.x, tap.y);
+        if (hit >= 0) {
+          chooseOrigami(hit);
+          showOrigami();
+        }
+      } else if (left || right) {
+        origamiFocus = (origamiFocus + (right ? 1 : -1) + n) % n;
+        showOrigami();
+      } else if (power) {
+        chooseOrigami(origamiFocus);
+        showOrigami();
+      }
+      break;
+    }
 
     case Screen::Achievements: {
       const int pages = (inkpop::kAchievementCount + inkpop::kAchievementsPerPage - 1) / inkpop::kAchievementsPerPage;

@@ -15,6 +15,7 @@ struct HomeView {
   BookStats stats;
   uint16_t streak = 0;  // days in a row with reading
   int focus = -1;       // buttons-only readers: 0 Continue, 1 Library, 2 Settings, 3 Stats
+  int bestOrigami = -1; // your "best" figure (chosen in the collection, else the best earned), -1 = none yet
 };
 
 void drawHome(Ui& ui, const HomeView& view);
@@ -29,5 +30,6 @@ int homeFocusCount(bool hasBook);
 void drawStatsPage(Ui& ui, const GlobalStats& global, const HomeView& current, int achieved, int achievements);
 // The "Achievements" button at the bottom of the stats page.
 bool statsAchievementsHit(const Ui& ui, int16_t x, int16_t y);
+bool statsOrigamiHit(const Ui& ui, int16_t x, int16_t y);
 
 }  // namespace inkpop

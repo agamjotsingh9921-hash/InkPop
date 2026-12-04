@@ -40,9 +40,9 @@ AchievementState achievement(int i, const AchievementInputs& in) {
     case 7: return {"Shelf clearer", "Finish 5 books", static_cast<uint32_t>(in.finishedBooks), 5};
     case 8: return {"Library legend", "Finish 20 books", static_cast<uint32_t>(in.finishedBooks), 20};
     case 9: return {"Explorer", "Start 10 different books", static_cast<uint32_t>(in.startedBooks), 10};
-    case 10: return {"Paper boat", "Read 7 days in a row", g.bestStreak, 7};
-    case 11: return {"Paper crane", "Read 30 days in a row", g.bestStreak, 30};
-    case 12: return {"Paper dragon", "Read 100 days in a row", g.bestStreak, 100};
+    case 10: return {"Paper boat", "Read 10 days in a row", g.bestStreak, 10};
+    case 11: return {"Paper crane", "Read 45 days in a row", g.bestStreak, 45};
+    case 12: return {"Paper dragon", "Read 150 days in a row", g.bestStreak, 150};
     case 13: return {"Night owl", "Read 1 hour late at night", g.timeOfDay[3] / 60, 60};
     case 14: return {"Early bird", "Read 1 hour in the morning", g.timeOfDay[0] / 60, 60};
     case 15: return {"Weekend reader", "Read 3 hours on weekends", weekend / 60, 180};
