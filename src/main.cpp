@@ -459,15 +459,20 @@ void showLibrary(bool full = false) {
   ui.present(full);
 }
 
-void showNotice(const char* message) {
+void showNotice(const char* message, const char* detail = nullptr) {
   screen = Screen::Notice;
   notice = message;
   ui.clear();
   const int16_t w = ui.width();
   ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 - 40), static_cast<int16_t>(w - 2 * kPad), 40},
           notice.c_str(), inkpop::FontUi, TextAlign::Center);
-  ui.text(Rect{kPad, static_cast<int16_t>(ui.height() / 2 + 10), static_cast<int16_t>(w - 2 * kPad), 24},
-          "Press any button to go back", inkpop::FontSmall, TextAlign::Center);
+  int16_t y = static_cast<int16_t>(ui.height() / 2 + 10);
+  if (detail != nullptr && detail[0] != '\0') {
+    ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), 24}, detail, inkpop::FontSmall, TextAlign::Center);
+    y = static_cast<int16_t>(y + 34);
+  }
+  ui.text(Rect{kPad, y, static_cast<int16_t>(w - 2 * kPad), 24}, "Press any button to go back", inkpop::FontSmall,
+          TextAlign::Center);
   ui.present();
 }
 
@@ -653,7 +658,15 @@ void openBook(const Book& b) {
   const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy, start)
                               : reader.open(b.path.c_str(), b.title, start);
   if (!ok) {
-    showNotice(readingEpub ? "Couldn't open this EPUB" : "Couldn't open this book");
+    // Say why, with the free memory: it tells a tester's photo what went wrong.
+    static char why[96];
+    if (readingEpub) {
+      snprintf(why, sizeof(why), "Reason: %s (free memory %u KB)", epub.error(),
+               static_cast<unsigned>(ESP.getFreeHeap() / 1024));
+      showNotice("Couldn't open this EPUB", why);
+    } else {
+      showNotice("Couldn't open this book");
+    }
     return;
   }
   currentBook = b.path;
@@ -748,6 +761,9 @@ void showBeam() {
           "Starting Wi-Fi...", inkpop::FontUi, TextAlign::Center);
   ui.present();
   inkpop::beam::setOnChange(beamChanged);
+#if INKPOP_LITE
+  epub.release();  // X3: Wi-Fi needs the book engine's memory while Beam is on
+#endif
   const bool ok = inkpop::beam::start(folders);
   if (ok) setPrefFlag("usedBeam");
   inkpop::drawBeamScreen(ui, ok);
@@ -756,9 +772,18 @@ void showBeam() {
 }
 
 // Rescans the card (after Beam added books), keeping the current book.
-void rescanLibrary(bool keepFolder = false) {
+void rescanLibrary(bool keepFolder = false, bool engineFirst = false) {
   const String last = lastBookIndex >= 0 ? library.books()[lastBookIndex].path : String("");
   const String folder = keepFolder && openFolder >= 0 ? library.folders()[openFolder].name : String("");
+#if INKPOP_LITE
+  if (engineFirst) {
+    // X3 after Wi-Fi: the book engine takes its big blocks back before the
+    // book list is loaded again, or they might not fit any more.
+    library.unload();
+    epub.begin();
+  }
+#endif
+  (void)engineFirst;
   library.scan();
   loadBookStatus();
   lastBookIndex = last.length() > 0 ? findBook(last.c_str()) : -1;
@@ -838,7 +863,11 @@ void deletePending() {
 void closeBeam() {
   const int received = inkpop::beam::status().received;
   inkpop::beam::stop();
+#if INKPOP_LITE
+  rescanLibrary(false, true);  // the book engine's memory was lent to Wi-Fi
+#else
   if (received > 0) rescanLibrary();
+#endif
   showLibrary(true);
 }
 
@@ -908,6 +937,11 @@ void openShelfTarget(const inkpop::ShelfHit& hit) {
 // Library input while it shows bookshelves. Returns after handling.
 void shelvesInput(bool left, bool right, bool power, bool home, bool tapped, const freeink::ui::Point& tap, bool swipeUp,
                   bool swipeDown) {
+  // Nothing pressed: nothing to do. (This runs on every pass of the main
+  // loop; building the shelves reads book cards from the SD card, which on
+  // the X3 is slow enough that quick button presses were missed.)
+  const bool sideKey = buttonsOnly() && (input.wasPressed(InputManager::BTN_UP) || input.wasPressed(InputManager::BTN_DOWN));
+  if (!(left || right || power || home || tapped || swipeUp || swipeDown || sideKey)) return;
   if (inFolderList()) {
     inkpop::ShelvesView v = shelvesView();
     const std::vector<inkpop::ShelfHit> targets = inkpop::shelfTargets(v);
@@ -1451,6 +1485,11 @@ void setup() {
   device.load();
   applyDeviceSettings();
   epub.setSettings(settings);
+#if INKPOP_LITE
+  // X3: the book engine takes its memory before the book list does, so its
+  // big blocks always fit (the list is made of many small pieces).
+  epub.begin();
+#endif
   library.scan();
   loadBookStatus();
   // Cover thumbnails saved by older versions are made again.

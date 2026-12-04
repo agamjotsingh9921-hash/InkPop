@@ -31,6 +31,9 @@ class EpubReader {
   // whole book gets ready while it's being read (call when idle). Returns
   // true while there is more to do.
   bool backgroundWork();
+  // Why the last open() failed, in plain words ("" when it didn't).
+  const char* error() const { return error_; }
+  void release();  // frees the working memory (X3: lent to Wi-Fi while Beam is on)
   bool begin();  // allocates memory and loads the fonts (again after release on the X3)
   // Page size in portrait pixels (the screen's size); call before begin().
   static void setPageSize(int16_t w, int16_t h) {
@@ -124,7 +127,7 @@ class EpubReader {
 #endif
   static constexpr size_t kBookArena = INKPOP_LITE_BOOK_KB * 1024;
   static constexpr size_t kScratchArena = INKPOP_LITE_SCRATCH_KB * 1024;
-  static constexpr size_t kIndexArena = 16 * 1024;  // page lists of long chapters (also used while laying out)
+  static constexpr size_t kIndexArena = 12 * 1024;  // page lists of long chapters (also used while laying out)
   static constexpr size_t kGlyphArena = 12 * 1024;  // per face (smaller font tables, see platformio.ini)
   static constexpr int kFaces = 2;
 #else
@@ -135,10 +138,10 @@ class EpubReader {
   static constexpr int kFaces = 8;
 #endif
   static constexpr size_t kBgParseArena = 96 * 1024;  // background layout: inflate + XML
-  void release();  // frees the working memory (X3, between books)
   void* mem_[3 + 8] = {};
 
   bool ready_ = false;
+  const char* error_ = "";
   static inline int16_t pageW_ = 480;
   static inline int16_t pageH_ = 800;
   bool open_ = false;

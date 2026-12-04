@@ -114,12 +114,17 @@ void EpubReader::setSettings(const ReadingSettings& settings) {
 
 bool EpubReader::open(const char* path, const String& title, BusyCallback busy, const ReadingPosition* start) {
   close();
-  if (!ready_ && !begin()) return false;
+  error_ = "";
+  if (!ready_ && !begin()) {
+    error_ = "not enough memory";
+    return false;
+  }
   busy_ = busy;
   title_ = title;
   path_ = path;
   if (!source_.open(path)) {
     Serial.printf("[inkpop] cannot open %s\n", path);
+    error_ = "the file couldn't be read";
     return false;
   }
   bookArena_.reset();
@@ -127,6 +132,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   const BookStatus status = book_.open(source_, bookArena_, scratch_);
   if (status != BookStatus::Ok) {
     Serial.printf("[inkpop] EPUB open failed: %s\n", bookStatusName(status));
+    error_ = status == BookStatus::OutOfMemory ? "too big for this reader's memory" : "the book's files look damaged";
     source_.close();
     return false;
   }
@@ -142,6 +148,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   char folder[40];
   snprintf(folder, sizeof(folder), "/.inkpop/%08lx", static_cast<unsigned long>(bookId(path, source_.size())));
   if (!cache_.openFolder(folder)) {
+    error_ = "couldn't write to the SD card";
     source_.close();
     return false;
   }
@@ -189,6 +196,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     }
   }
   Serial.println("[inkpop] EPUB has no readable pages");
+  error_ = "no pages could be laid out";
   close();
   return false;
 }
@@ -266,9 +274,8 @@ void EpubReader::close() {
   onCover_ = false;
   coverHref_ = nullptr;
   builtin_ = nullptr;
-#if INKPOP_LITE
-  release();  // X3: give the memory back between books
-#endif
+  // The X3 keeps its memory between books (taken at startup, before the
+  // library, so the big blocks exist); it's only given up for Wi-Fi.
 }
 
 void EpubReader::release() {

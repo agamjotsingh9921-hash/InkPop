@@ -86,15 +86,60 @@ const char* Library::cardProblem() const {
   }
 }
 
+namespace {
+constexpr size_t kPoolBlock = 4096;
+}
+
+void Library::clearPool() {
+  for (char* b : pool_) free(b);
+  pool_.clear();
+  poolUsed_ = 0;
+  folderNames_.clear();
+}
+
+const char* Library::keep(const char* text) {
+  const size_t n = strlen(text) + 1;
+  if (pool_.empty() || poolUsed_ + n > kPoolBlock) {
+    char* block = static_cast<char*>(malloc(n > kPoolBlock ? n : kPoolBlock));
+    if (block == nullptr) return "";
+    pool_.push_back(block);
+    poolUsed_ = 0;
+  }
+  char* out = pool_.back() + poolUsed_;
+  memcpy(out, text, n);
+  poolUsed_ += n;
+  return out;
+}
+
+const char* Library::keepFolder(const char* name) {
+  for (const char* f : folderNames_) {
+    if (strcmp(f, name) == 0) return f;
+  }
+  const char* f = keep(name);
+  folderNames_.push_back(f);
+  return f;
+}
+
+void Library::unload() {
+  books_.clear();
+  books_.shrink_to_fit();
+  folders_.clear();
+  folders_.shrink_to_fit();
+  clearPool();
+}
+
 bool Library::scan() {
   books_.clear();
+  books_.shrink_to_fit();
   folders_.clear();
+  clearPool();
   mount();
   cardOk_ = mounted_;
   if (!mounted_) return false;
 
   books_.reserve(64);
   scanFolder("/", "", 0);
+  books_.shrink_to_fit();  // no spare room kept on the X3's small memory
   buildFolders();
   Serial.printf("[inkpop] found %u books in %u folders\n", static_cast<unsigned>(books_.size()),
                 static_cast<unsigned>(folders_.size()));
@@ -110,6 +155,14 @@ void Library::scanFolder(const char* path, const char* topFolder, int depth) {
   char name[256];
   FsFile entry;
   while (books_.size() < kMaxBooks && entry.openNext(&dir, O_RDONLY)) {
+#if INKPOP_LITE
+    // X3: a huge card can't all fit in memory; stop while there's still
+    // enough left for the reader itself.
+    if (ESP.getFreeHeap() < 28 * 1024) {
+      entry.close();
+      break;
+    }
+#endif
     entry.getName(name, sizeof(name));
     const bool isDir = entry.isDir();
     entry.close();
@@ -137,17 +190,18 @@ void Library::scanFolder(const char* path, const char* topFolder, int depth) {
     } else {
       continue;
     }
-    books_.push_back(Book{full, prettyTitle(name, extLen), String(topFolder), format});
+    const String title = prettyTitle(name, extLen);
+    books_.push_back(Book{PoolStr(keep(full.c_str())), PoolStr(keep(title.c_str())), PoolStr(keepFolder(topFolder)), format});
   }
   dir.close();
 }
 
 void Library::buildFolders() {
   for (int i = 0; i < static_cast<int>(books_.size()); ++i) {
-    const String& f = books_[i].folder;
-    auto it = std::find_if(folders_.begin(), folders_.end(), [&](const Folder& x) { return x.name == f; });
+    const PoolStr& f = books_[i].folder;
+    auto it = std::find_if(folders_.begin(), folders_.end(), [&](const Folder& x) { return f == x.name; });
     if (it == folders_.end()) {
-      folders_.push_back(Folder{f, {}});
+      folders_.push_back(Folder{String(f.c_str()), {}});
       it = folders_.end() - 1;
     }
     it->books.push_back(i);

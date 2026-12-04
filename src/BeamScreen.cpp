@@ -1,5 +1,7 @@
 #include "BeamScreen.h"
 
+#include <Arduino.h>
+
 #include "Beam.h"
 #include "Qr.h"
 
@@ -96,6 +98,12 @@ void drawBeamScreen(Ui& ui, bool started) {
   if (!started) {
     ui.text(Rect{kPad, 300, static_cast<int16_t>(w - 2 * kPad), ui.lineHeight(FontUi)}, "Couldn't start Wi-Fi", FontUi,
             TextAlign::Center);
+    // The free memory helps tell why (Wi-Fi needs a large share of it).
+    char line[48];
+    snprintf(line, sizeof(line), "Free memory: %u KB", static_cast<unsigned>(ESP.getFreeHeap() / 1024));
+    ui.text(Rect{kPad, static_cast<int16_t>(300 + ui.lineHeight(FontUi) + 8), static_cast<int16_t>(w - 2 * kPad),
+                 ui.lineHeight(FontSmall)},
+            line, FontSmall, TextAlign::Center);
     return;
   }
   const int16_t half = static_cast<int16_t>((w - 2 * kPad - 16) / 2);
