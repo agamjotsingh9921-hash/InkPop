@@ -29,6 +29,12 @@ Rect segment(const Ui& ui, int i) {  // Serif | Sans   Justify | Left
               kButtonH};
 }
 Rect wideButton(const Ui& ui, int16_t y) { return Rect{kPad, y, contentW(ui), kButtonH}; }
+// Layout tab: the "Auto page turn" choices, five in a row.
+Rect autoTurnRect(const Ui& ui, int i) {
+  const int16_t w = static_cast<int16_t>(contentW(ui) / kAutoTurnCount);
+  return Rect{static_cast<int16_t>(kPad + i * w), static_cast<int16_t>(top(ui) + 356), w, kButtonH};
+}
+const char* const kAutoTurnLabels[kAutoTurnCount] = {"Off", "15s", "30s", "1 min", "2 min"};
 Rect goRect(const Ui& ui) { return Rect{static_cast<int16_t>(ui.width() - kPad - 90), static_cast<int16_t>(top(ui) + 160), 90, kButtonH}; }
 Rect markRow(const Ui& ui, int i) {
   return Rect{kPad, static_cast<int16_t>(top(ui) + 140 + i * 50), contentW(ui), 46};
@@ -110,6 +116,8 @@ void layoutTab(Ui& ui, const MenuState& st) {
   snprintf(v, sizeof(v), "%d", st.draft.paragraphSpacing);
   slider(ui, sliderRect(ui, 1), "Paragraph spacing", v, st.draft.paragraphSpacing);
   button(ui, wideButton(ui, static_cast<int16_t>(top(ui) + 268)), "Reset layout", false);
+  ui.text(Rect{kPad, static_cast<int16_t>(top(ui) + 324), contentW(ui), ui.lineHeight(FontUi)}, "Auto page turn", FontUi);
+  for (int i = 0; i < kAutoTurnCount; ++i) button(ui, autoTurnRect(ui, i), kAutoTurnLabels[i], st.autoTurn == i);
 }
 
 void gotoTab(Ui& ui, const MenuState& st) {
@@ -228,6 +236,7 @@ std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& st) {
       add(MenuHit::Margins, sliderRect(ui, 0));
       add(MenuHit::ParagraphSpacing, sliderRect(ui, 1));
       add(MenuHit::ResetLayout, wideButton(ui, static_cast<int16_t>(top(ui) + 268)));
+      for (int i = 0; i < kAutoTurnCount; ++i) add(MenuHit::AutoTurn, autoTurnRect(ui, i), i);
       break;
     case MenuTab::GoTo:
       add(MenuHit::GotoPercent, Rect{kPad, static_cast<int16_t>(top(ui) + 108), contentW(ui), kBarH});
@@ -323,6 +332,12 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
     case MenuTab::Layout:
       if (sliderHit(0, MenuHit::Margins, 1) || sliderHit(1, MenuHit::ParagraphSpacing, 1)) return tap;
       if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 268)), x, y)) tap.hit = MenuHit::ResetLayout;
+      for (int i = 0; i < kAutoTurnCount; ++i) {
+        if (inside(autoTurnRect(ui, i), x, y, 4)) {
+          tap.hit = MenuHit::AutoTurn;
+          tap.index = i;
+        }
+      }
       return tap;
     case MenuTab::GoTo:
       if (inside(goRect(ui), x, y, 6)) {

@@ -1,7 +1,7 @@
 #pragma once
 // The reader menu: slides up from the bottom while reading, with four tabs.
 //   Text    - text size, line spacing, Serif/Sans, Justify/Left
-//   Layout  - margins, paragraph spacing, reset
+//   Layout  - margins, paragraph spacing, reset, auto page turn
 //   Go to   - "Go to %" slider and the chapter list
 //   Marks   - bookmarks, highlights, mark the book finished
 
@@ -24,12 +24,17 @@ struct MenuState {
   const std::vector<Bookmark>* marks = nullptr;
   bool finished = false;     // the book is marked as finished
   int highlightCount = 0;
+  int autoTurn = 0;  // auto page turn: index into kAutoTurnLabels (0 = off)
   // Buttons-only readers (no touch): the item that has the focus frame.
   bool showFocus = false;
   int focus = 0;
 };
 
 constexpr int16_t kMenuH = 470;
+
+// Auto page turn choices: off, then seconds per page.
+constexpr int kAutoTurnCount = 5;
+constexpr uint16_t kAutoTurnSeconds[kAutoTurnCount] = {0, 15, 30, 60, 120};
 
 // A swipe that starts near the bottom edge and moves up opens the menu.
 bool isPullUp(int16_t startY, int16_t endY, int16_t screenH);
@@ -59,6 +64,7 @@ enum class MenuHit : uint8_t {
   Finished,    // toggle "finished"
   Highlight,   // start selecting words to highlight
   Highlights,  // open the list of highlights
+  AutoTurn,    // index = choice in kAutoTurnSeconds
 };
 
 struct MenuTap {

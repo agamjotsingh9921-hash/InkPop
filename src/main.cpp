@@ -89,6 +89,8 @@ inkpop::MenuState menu;
 bool menuOpen = false;
 inkpop::MenuHit menuDrag = inkpop::MenuHit::None;
 int menuGotoStart = -1;  // Go to value when the menu opened
+int autoTurn = 0;                // auto page turn choice (index into kAutoTurnSeconds), 0 = off
+unsigned long lastAutoTurn = 0;  // when the page last turned by itself
 int menuDrawnValue = -1;  // slider value last drawn while dragging
 std::vector<inkpop::Bookmark> marks;  // bookmarks of the open book
 std::vector<inkpop::Highlight> highlights;  // highlights of the open book
@@ -1150,6 +1152,7 @@ void openMenu() {
   menu.draft = settings;
   menu.gotoPercent = epub.percent();
   menuGotoStart = menu.gotoPercent;
+  menu.autoTurn = autoTurn;
   menu.chapter = epub.chapterTitle();
   menu.chapterCount = epub.tocCount();
   marks = inkpop::loadBookmarks(currentBook.c_str());
@@ -1203,6 +1206,11 @@ void applyMenuHit(const inkpop::MenuTap& t) {
     case MenuHit::Justify: menu.draft.justify = true; break;
     case MenuHit::Left: menu.draft.justify = false; break;
     case MenuHit::ResetLayout: menu.draft.resetLayout(); break;
+    case MenuHit::AutoTurn:
+      menu.autoTurn = t.index;
+      autoTurn = t.index;
+      lastAutoTurn = millis();
+      break;
     default: break;
   }
 }
@@ -2294,6 +2302,17 @@ void loop() {
   }
 
   makeMissingCovers();
+  // Auto page turn: the next page after the chosen time, counted from the
+  // last page turn or press (so turning or tapping yourself resets the wait).
+  if (autoTurn > 0 && screen == Screen::Reader && !menuOpen && !shadeOpen && hlStep == 0) {
+    const unsigned long since = millis() - (lastActivity > lastAutoTurn ? lastActivity : lastAutoTurn);
+    if (since >= inkpop::kAutoTurnSeconds[autoTurn] * 1000UL) {
+      lastAutoTurn = millis();
+      lastActivity = lastAutoTurn;  // reading this way counts as activity (no auto-sleep)
+      turnPage(true);
+      if (endShown) autoTurn = 0;  // reached the end of the book: stop
+    }
+  }
   // While reading and nothing is pressed, prepare the rest of the book a few
   // pages at a time, so later chapters open straight away.
   if (screen == Screen::Reader && readingEpub && !menuOpen && !shadeOpen && millis() - lastActivity > 600) {
