@@ -8,8 +8,8 @@ namespace inkpop {
 namespace {
 inline void setPixel(Ui& ui, int16_t lx, int16_t ly, bool black) {
   if (lx < 0 || ly < 0 || lx >= ui.width() || ly >= ui.height()) return;
-  const int16_t px = ly;
-  const int16_t py = static_cast<int16_t>(ui.panelHeight() - 1 - lx);
+  int16_t px, py;
+  ui.toPanel(lx, ly, &px, &py);
   uint8_t& byte = ui.framebuffer()[py * ui.panelWidthBytes() + px / 8];
   const uint8_t mask = static_cast<uint8_t>(0x80 >> (px % 8));
   byte = black ? static_cast<uint8_t>(byte & ~mask) : static_cast<uint8_t>(byte | mask);

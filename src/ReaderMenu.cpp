@@ -29,6 +29,11 @@ Rect segment(const Ui& ui, int i) {  // Serif | Sans   Justify | Left
               kButtonH};
 }
 Rect wideButton(const Ui& ui, int16_t y) { return Rect{kPad, y, contentW(ui), kButtonH}; }
+// Text tab: Portrait | Landscape.
+Rect orientRect(const Ui& ui, int i) {
+  const int16_t w = static_cast<int16_t>(contentW(ui) / 2);
+  return Rect{static_cast<int16_t>(kPad + i * w), static_cast<int16_t>(top(ui) + 336), w, kButtonH};
+}
 // Layout tab: the "Auto page turn" choices, five in a row.
 Rect autoTurnRect(const Ui& ui, int i) {
   const int16_t w = static_cast<int16_t>(contentW(ui) / kAutoTurnCount);
@@ -108,6 +113,8 @@ void textTab(Ui& ui, const MenuState& st) {
   button(ui, segment(ui, 1), "Sans", st.draft.sans);
   button(ui, segment(ui, 2), "Justify", st.draft.justify);
   button(ui, segment(ui, 3), "Left", !st.draft.justify);
+  button(ui, orientRect(ui, 0), "Portrait", !st.draft.landscape);
+  button(ui, orientRect(ui, 1), "Landscape", st.draft.landscape);
 }
 
 void layoutTab(Ui& ui, const MenuState& st) {
@@ -234,6 +241,8 @@ std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& st) {
       add(MenuHit::Sans, segment(ui, 1));
       add(MenuHit::Justify, segment(ui, 2));
       add(MenuHit::Left, segment(ui, 3));
+      add(MenuHit::Portrait, orientRect(ui, 0));
+      add(MenuHit::Landscape, orientRect(ui, 1));
       break;
     case MenuTab::Layout:
       add(MenuHit::Margins, sliderRect(ui, 0));
@@ -332,6 +341,8 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
       for (int i = 0; i < 4; ++i) {
         if (inside(segment(ui, i), x, y, 6)) tap.hit = segs[i];
       }
+      if (inside(orientRect(ui, 0), x, y, 6)) tap.hit = MenuHit::Portrait;
+      if (inside(orientRect(ui, 1), x, y, 6)) tap.hit = MenuHit::Landscape;
       return tap;
     }
     case MenuTab::Layout:

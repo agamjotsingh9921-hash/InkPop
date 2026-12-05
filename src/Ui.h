@@ -72,6 +72,23 @@ class Ui {
   void setFullRefreshEvery(uint8_t n) { fullRefreshEvery_ = n < 1 ? 1 : n; }
   // Readers with no touchscreen: hints talk about buttons instead of taps.
   void setButtonsOnly(bool on) { buttonsOnly_ = on; }
+  // Landscape reading: the screen turned sideways (the panel's own way round).
+  // Everything drawn through the canvas follows; code that writes pixels
+  // itself maps them with toPanel().
+  void setLandscape(bool on) {
+    landscape_ = on;
+    canvas_->setOrientation(on ? freeink::ui::Orientation::LandscapeCounterClockwise : freeink::ui::Orientation::Portrait);
+  }
+  bool landscape() const { return landscape_; }
+  void toPanel(int16_t lx, int16_t ly, int16_t* px, int16_t* py) const {
+    if (landscape_) {
+      *px = lx;
+      *py = ly;
+    } else {
+      *px = ly;
+      *py = static_cast<int16_t>(panelHeight() - 1 - lx);
+    }
+  }
   bool buttonsOnly() const { return buttonsOnly_; }
   const char* hint(const char* touch, const char* buttons) const { return buttonsOnly_ ? buttons : touch; }
 
@@ -84,6 +101,7 @@ class Ui {
  private:
   uint8_t fullRefreshEvery_ = 10;
   bool buttonsOnly_ = false;
+  bool landscape_ = false;
   static inline bool readerStatusBar_ = true;
   static inline BatteryTextFn batteryText_ = nullptr;
   EInkDisplay& display_;

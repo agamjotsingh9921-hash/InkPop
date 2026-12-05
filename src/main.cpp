@@ -280,8 +280,10 @@ void drawSleepScreen() {
   display.displayBuffer(EInkDisplay::FULL_REFRESH);
 }
 
+void applyOrientation(bool landscape);
 [[noreturn]] void goToSleep() {
   Serial.println("[inkpop] going to sleep");
+  applyOrientation(false);  // the sleep screen is upright
   saveReadingPosition();
   tracker.stop();
   // Remember whether a book was open, so waking up goes straight back to it.
@@ -729,6 +731,13 @@ void showHome(bool full = false) {
   ui.present(full);
 }
 
+// Books are read upright or sideways (Text tab); everything else is upright.
+void applyOrientation(bool landscape) {
+  if (ui.landscape() == landscape) return;
+  ui.setLandscape(landscape);
+  inkpop::EpubReader::setPageSize(ui.width(), ui.height());
+}
+
 void openBook(const Book& b) {
   // TXT books are read by the same engine as EPUBs (one chapter, no cover),
   // so they have the same settings, menu, bookmarks, highlights and search.
@@ -757,6 +766,7 @@ void openBook(const Book& b) {
     resume = true;
   }
   const inkpop::ReadingPosition* start = resume ? &saved : nullptr;
+  applyOrientation(settings.landscape);
   const bool ok = readingEpub ? epub.open(b.path.c_str(), b.title, showBusy, start)
                               : reader.open(b.path.c_str(), b.title, start);
   if (!ok) {
@@ -1277,6 +1287,7 @@ bool closeMenu(bool redraw = true) {
       const inkpop::ReadingPosition pos = epub.position();
       const Book& b = library.books()[lastBookIndex];
       epub.close();
+      applyOrientation(settings.landscape);  // turning the screen lays the book out again
       if (!epub.open(b.path.c_str(), b.title, showBusy, &pos)) {
         showNotice("Couldn't reopen the book");
         return false;
@@ -1305,6 +1316,8 @@ void applyMenuHit(const inkpop::MenuTap& t) {
     case MenuHit::Sans: menu.draft.sans = true; break;
     case MenuHit::Justify: menu.draft.justify = true; break;
     case MenuHit::Left: menu.draft.justify = false; break;
+    case MenuHit::Portrait: menu.draft.landscape = false; break;
+    case MenuHit::Landscape: menu.draft.landscape = true; break;
     case MenuHit::ResetLayout: menu.draft.resetLayout(); break;
     case MenuHit::AutoTurn:
       menu.autoTurn = t.index;
@@ -1651,6 +1664,7 @@ void turnPage(bool forward) {
 }
 
 void closeBook() {
+  applyOrientation(false);
   saveReadingPosition();
   tracker.stop();
   inkpop::saveLastBook(currentBook.c_str(), false);

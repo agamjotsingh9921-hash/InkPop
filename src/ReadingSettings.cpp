@@ -21,6 +21,7 @@ void ReadingSettings::load() {
   paragraphSpacing = clamp100(prefs.getUChar("rdParagraph", paragraphSpacing));
   sans = prefs.getBool("rdSans", sans);
   justify = prefs.getBool("rdJustify", justify);
+  landscape = prefs.getBool("rdLandscape", landscape);
   prefs.end();
 }
 
@@ -36,6 +37,7 @@ void ReadingSettings::save() const {
   prefs.putUChar("rdParagraph", paragraphSpacing);
   prefs.putBool("rdSans", sans);
   prefs.putBool("rdJustify", justify);
+  prefs.putBool("rdLandscape", landscape);
   prefs.end();
 }
 

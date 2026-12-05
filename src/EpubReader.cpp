@@ -91,7 +91,7 @@ bool EpubReader::begin() {
   }
 #endif
 
-  params_.pageWidth = pageW_;  // portrait, as the reader is held
+  params_.pageWidth = pageW_;  // as the reader is held (portrait or landscape)
   params_.pageHeight = pageH_;
   params_.marginTop = kMarginTop;
   params_.marginBottom = kFooterH + 8;
@@ -148,6 +148,8 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   const bool english = strncasecmp(params_.language, "en", 2) == 0;
   params_.hyphenator = english && hyphenator_.ready() ? &hyphenator_ : nullptr;
   // The font choice is part of the layout; the other settings are in params_.
+  params_.pageWidth = pageW_;  // portrait or landscape, as set before opening
+  params_.pageHeight = pageH_;
   generation_ = layoutGenerationHash(params_, kFontFingerprint ^ (settings_.sans ? 0x5A45u : 0u));
 
   char folder[40];
@@ -497,6 +499,7 @@ struct CoverTarget {
   int16_t x0;
   int16_t y0;
   freeink::ui::Rect clip;  // only this part of the screen is drawn
+  bool landscape = false;  // screen turned sideways (panel's own way round)
 };
 
 // Covers are tuned for paper-white e-ink: midtones a little lighter and a
@@ -542,9 +545,9 @@ bool coverRow(void* user, uint16_t y, const uint8_t* gray, uint16_t width) {
     next2[i + 1] = static_cast<int16_t>(next2[i + 1] + err);
     const int16_t lx = static_cast<int16_t>(t->x0 + i);
     if (!rowIn || lx < t->clip.x || lx >= t->clip.x + t->clip.width) continue;
-    // Logical portrait (lx, ly) -> panel (ly, panelH - 1 - lx).
-    const int16_t px = ly;
-    const int16_t py = static_cast<int16_t>(t->panelH - 1 - lx);
+    // Logical (lx, ly) -> panel: portrait is turned 90 degrees, landscape isn't.
+    const int16_t px = t->landscape ? lx : ly;
+    const int16_t py = t->landscape ? ly : static_cast<int16_t>(t->panelH - 1 - lx);
     if (px < 0 || py < 0 || py >= t->panelH || px >= t->panelWB * 8) continue;
     uint8_t& byte = t->fb[py * t->panelWB + px / 8];
     const uint8_t mask = static_cast<uint8_t>(0x80 >> (px % 8));
@@ -616,7 +619,7 @@ bool EpubReader::drawPictureFile(Ui& ui, const char* path) {
     PageImage image{path, static_cast<int16_t>((aw - w) / 2), static_cast<int16_t>((ah - h) / 2), static_cast<uint16_t>(w),
                     static_cast<uint16_t>(h)};
     makeCoverTone();
-    CoverTarget target{ui.framebuffer(), ui.panelHeight(), ui.panelWidthBytes(), image.x, image.y, screen};
+    CoverTarget target{ui.framebuffer(), ui.panelHeight(), ui.panelWidthBytes(), image.x, image.y, screen, ui.landscape()};
     scratch_.reset();
     ok = ImageRenderer::render(file, catalog, image, scratch_, coverRow, &target) == BookStatus::Ok;
   }
@@ -647,7 +650,7 @@ bool EpubReader::drawCoverImage(Ui& ui, const freeink::ui::Rect& area, bool fill
   PageImage image{coverHref_, static_cast<int16_t>(area.x + (aw - w) / 2), static_cast<int16_t>(area.y + (ah - h) / 2),
                   static_cast<uint16_t>(w), static_cast<uint16_t>(h)};
   makeCoverTone();
-  CoverTarget target{ui.framebuffer(), ui.panelHeight(), ui.panelWidthBytes(), image.x, image.y, area};
+  CoverTarget target{ui.framebuffer(), ui.panelHeight(), ui.panelWidthBytes(), image.x, image.y, area, ui.landscape()};
   scratch_.reset();
   const BookStatus rs = ImageRenderer::render(source_, book_.zip(), image, scratch_, coverRow, &target);
   if (rs != BookStatus::Ok) {
@@ -669,7 +672,7 @@ void EpubReader::render(Ui& ui) {
     // The canvas and the engine share the panel framebuffer; the engine
     // rotates into it the same way the canvas does (portrait = 90 degrees CW).
     const FrameTarget frame{ui.framebuffer(), ui.panelWidth(), ui.panelHeight(), ui.panelWidthBytes(),
-                            FrameFormat::Mono1Dithered, FrameRotation::Portrait};
+                            FrameFormat::Mono1Dithered, ui.landscape() ? FrameRotation::None : FrameRotation::Portrait};
     const BookStatus rs = PageRenderer::render(page, activeFonts(), source_, book_.zip(), scratch_, frame);
     if (rs != BookStatus::Ok) Serial.printf("[inkpop] page render: %s\n", bookStatusName(rs));
     markMissingPictures(ui, page);
@@ -901,7 +904,9 @@ void EpubReader::markMissingPictures(Ui& ui, const Page& page) {
     for (int16_t y = im.y; y < im.y + im.height && !inked; y += 2) {
       for (int16_t x = im.x; x < im.x + im.width && !inked; x += 2) {
         if (x < 0 || y < 0 || x >= ui.width() || y >= ui.height()) continue;
-        const int16_t px = y, py = static_cast<int16_t>(panelH - 1 - x);
+        int16_t px, py;
+        ui.toPanel(x, y, &px, &py);
+        (void)panelH;
         inked = !(fb[py * rowBytes + px / 8] & (0x80 >> (px % 8)));
       }
     }

@@ -13,6 +13,7 @@ struct ReadingSettings {
   uint8_t paragraphSpacing = 50;  // 1..100 (mapped by paragraphSpacingPct())
   bool sans = false;              // false = Serif, true = Sans
   bool justify = true;            // false = left aligned
+  bool landscape = false;         // read with the screen turned sideways
 
   uint16_t bodySizePx() const { return static_cast<uint16_t>(14 + (textSize - 1) * 32 / 99); }        // 14..46 px
   int16_t marginPx() const { return static_cast<int16_t>(8 + (margins - 1) * 64 / 99); }              // 8..72 px
@@ -27,7 +28,7 @@ struct ReadingSettings {
 
   bool operator==(const ReadingSettings& o) const {
     return textSize == o.textSize && margins == o.margins && lineSpacing == o.lineSpacing &&
-           paragraphSpacing == o.paragraphSpacing && sans == o.sans && justify == o.justify;
+           paragraphSpacing == o.paragraphSpacing && sans == o.sans && justify == o.justify && landscape == o.landscape;
   }
   bool operator!=(const ReadingSettings& o) const { return !(*this == o); }
 

@@ -1,6 +1,6 @@
 #pragma once
 // The reader menu: slides up from the bottom while reading, with four tabs.
-//   Text    - text size, line spacing, Serif/Sans, Justify/Left
+//   Text    - text size, line spacing, Serif/Sans, Justify/Left, Portrait/Landscape
 //   Layout  - margins, paragraph spacing, reset, auto page turn
 //   Go to   - "Go to %" slider and the chapter list
 //   Marks   - bookmarks, highlights, mark the book finished
@@ -67,6 +67,8 @@ enum class MenuHit : uint8_t {
   AutoTurn,    // index = choice in kAutoTurnSeconds
   Search,      // open "Search in book"
   LookUp,      // pick a word to look up in the dictionary
+  Portrait,    // read upright
+  Landscape,   // read with the screen turned sideways
 };
 
 struct MenuTap {
