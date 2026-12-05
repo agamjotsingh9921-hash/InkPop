@@ -1128,6 +1128,105 @@ bool EpubReader::jumpToPercent(int percent) {
   return false;
 }
 
+namespace {
+// Lowercase for comparing: ASCII letters, and the common accented Latin
+// letters folded to their plain letter (so "cafe" finds "café").
+void foldText(const char* in, uint32_t len, String& out) {
+  for (uint32_t i = 0; i < len; ++i) {
+    uint8_t c = static_cast<uint8_t>(in[i]);
+    if (c == 0xC3 && i + 1 < len) {
+      const uint8_t d = static_cast<uint8_t>(in[i + 1]) | 0x20;  // lower case of the accented letter
+      char plain = 0;
+      if (d >= 0xA0 && d <= 0xA5) plain = 'a';
+      else if (d == 0xA7) plain = 'c';
+      else if (d >= 0xA8 && d <= 0xAB) plain = 'e';
+      else if (d >= 0xAC && d <= 0xAF) plain = 'i';
+      else if (d == 0xB1) plain = 'n';
+      else if ((d >= 0xB2 && d <= 0xB6) || d == 0xB8) plain = 'o';
+      else if (d >= 0xB9 && d <= 0xBC) plain = 'u';
+      if (plain != 0) {
+        out += plain;
+        ++i;
+        continue;
+      }
+    }
+    if (c >= 'A' && c <= 'Z') c = static_cast<uint8_t>(c - 'A' + 'a');
+    out += static_cast<char>(c);
+  }
+}
+}  // namespace
+
+std::vector<EpubReader::SearchHit> EpubReader::search(const char* query, size_t max, SearchProgress progress) {
+  std::vector<SearchHit> hits;
+  String needle;
+  foldText(query, static_cast<uint32_t>(strlen(query)), needle);
+  needle.trim();
+  if (!open_ || needle.length() == 0) return hits;
+  const ReadingPosition keep = position();
+  const bool keepCover = onCover_;
+  const size_t n = book_.spineCount();
+  int shown = -1;
+  for (size_t s = firstChapter(); s < n && hits.size() < max; ++s) {
+    const int pct = static_cast<int>(s * 100 / (n > 0 ? n : 1));
+    if (progress != nullptr && pct / 10 != shown / 10) {
+      shown = pct;
+      progress(pct);
+    }
+    if (!loadChapter(s)) continue;
+    onCover_ = false;
+    String prevTail;  // the end of the previous page, so a match across pages is found
+    for (uint32_t p = 0; p < chapter_.pageCount() && hits.size() < max; ++p) {
+      const size_t mark = scratch_.mark();
+      Page page{};
+      if (chapter_.readPage(p, scratch_, &page) != BookStatus::Ok) {
+        scratch_.release(mark);
+        continue;
+      }
+      String raw, folded;
+      for (uint16_t r = 0; r < page.runCount; ++r) {
+        if (raw.length() > 0) raw += ' ';
+        raw.concat(page.runs[r].text, page.runs[r].len);
+      }
+      scratch_.release(mark);
+      foldText(raw.c_str(), raw.length(), folded);
+      const int tail = static_cast<int>(prevTail.length());
+      String hay = prevTail + folded;
+      int from = 0;
+      while (hits.size() < max) {
+        const int at = hay.indexOf(needle, from);
+        if (at < 0) break;
+        from = at + static_cast<int>(needle.length());
+        if (at + static_cast<int>(needle.length()) <= tail) continue;  // found on the previous page already
+        SearchHit h;
+        h.pos.a = static_cast<uint32_t>(s);
+        h.pos.b = chapter_.charStart(p);
+        page_ = p;
+        h.chapter = chapterTitle();
+        h.percent = percent();
+        // Snippet from the page's own text, roughly around the match.
+        const int pos = at - tail < 0 ? 0 : at - tail;
+        int start = pos - 30, end = pos + static_cast<int>(needle.length()) + 40;
+        if (start < 0) start = 0;
+        if (end > static_cast<int>(raw.length())) end = static_cast<int>(raw.length());
+        while (start > 0 && (static_cast<uint8_t>(raw[start]) & 0xC0) == 0x80) --start;  // don't split a letter
+        while (end < static_cast<int>(raw.length()) && (static_cast<uint8_t>(raw[end]) & 0xC0) == 0x80) ++end;
+        h.snippet = (start > 0 ? "..." : "") + raw.substring(start, end) + (end < static_cast<int>(raw.length()) ? "..." : "");
+        hits.push_back(h);
+      }
+      const int keepTail = static_cast<int>(needle.length()) - 1;
+      prevTail = folded.length() > static_cast<unsigned>(keepTail) ? folded.substring(folded.length() - keepTail) : folded;
+    }
+  }
+  if (progress != nullptr) progress(100);
+  // Back to where the reader was.
+  if (keepCover) {
+    jumpTo(ReadingPosition{kCoverPosition, 0});
+  } else {
+    jumpTo(keep);
+  }
+  return hits;
+}
+
 bool EpubReader::jumpTo(const ReadingPosition& pos) {
   if (pos.a == kCoverPosition) {
     onCover_ = true;

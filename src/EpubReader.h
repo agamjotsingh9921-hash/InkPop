@@ -71,6 +71,17 @@ class EpubReader {
   bool jumpToToc(size_t i);
   bool jumpToPercent(int percent);
   bool jumpTo(const ReadingPosition& pos);  // e.g. a bookmark
+  // Search: every place in the book where `query` appears (letters compared
+  // without case), at most `max`, in reading order. `progress` (optional) is
+  // told how far it got (0..100). The reading position is kept.
+  struct SearchHit {
+    ReadingPosition pos;
+    String chapter;  // chapter name, from the contents
+    String snippet;  // a little text around the match
+    int percent;     // where in the book
+  };
+  using SearchProgress = void (*)(int percent);
+  std::vector<SearchHit> search(const char* query, size_t max, SearchProgress progress);
   const char* chapterTitle() const;  // current chapter's name, or ""
   // Page within the current chapter (as the contents list counts chapters,
   // even when several share one file of the book) and that chapter's length.
