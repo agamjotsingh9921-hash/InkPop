@@ -59,7 +59,16 @@ void drawBeamStatus(Ui& ui) {
   ui.canvas().stroke(r, Paint::solid(Color::Black), 2, 12);
   const beam::Status& s = beam::status();
   char line1[96], line2[96];
-  if (s.current.length() > 0) {
+  if (s.update == 1) {
+    snprintf(line1, sizeof(line1), "Installing update...");
+    snprintf(line2, sizeof(line2), "%d%%  Keep the phone near", s.currentPercent);
+  } else if (s.update == 2) {
+    snprintf(line1, sizeof(line1), "Update installed!");
+    snprintf(line2, sizeof(line2), "Restarting with the new version...");
+  } else if (s.update == 3) {
+    snprintf(line1, sizeof(line1), "Update not installed");
+    snprintf(line2, sizeof(line2), "%s", s.updateError.c_str());
+  } else if (s.current.length() > 0) {
     snprintf(line1, sizeof(line1), "Receiving %s", s.current.c_str());
     snprintf(line2, sizeof(line2), "%d%%", s.currentPercent);
   } else if (s.received > 0) {

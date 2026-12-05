@@ -19,6 +19,10 @@ struct Status {
   String last;               // last file saved
   bool clockSet = false;     // the phone's time was applied
   bool phoneConnected = false;  // someone entered the right PIN
+  // Firmware update from the phone: 0 none, 1 receiving, 2 installed (restart
+  // now), 3 failed (the current version stays).
+  int update = 0;
+  String updateError;
   uint32_t version = 0;      // bumps whenever something above changes
 };
 

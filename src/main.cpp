@@ -2512,6 +2512,21 @@ void loop() {
       } else if (inkpop::beam::status().version != beamDrawnVersion) {
         beamChanged();
       }
+      if (inkpop::beam::status().update == 2) {
+        // A new InkPop was installed from the phone: let the page get its
+        // answer, show it, then start the new version.
+        const unsigned long t0 = millis();
+        while (millis() - t0 < 1500) {
+          inkpop::beam::loop();
+          delay(10);
+        }
+        beamDrawnAt = 0;
+        beamChanged();
+        saveReadingPosition();
+        delay(1500);
+        inkpop::beam::stop();
+        ESP.restart();
+      }
       break;
 
     case Screen::BookActions: {

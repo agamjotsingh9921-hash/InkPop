@@ -30,6 +30,10 @@ label{display:block;font-weight:600;margin:12px 0 6px}
 <input id="files" type="file" multiple accept=".epub,.txt,.jpg,.jpeg,.png,.bmp">
 <button onclick="send()">Send to InkPop</button><div id="queue"></div></div>
 <div class="card"><label>Already in this folder</label><div id="books"><small>Loading...</small></div></div>
+<div class="card"><label>Update InkPop</label><p id="ver" style="margin:0 0 8px"></p>
+<small>Download the newest file for this reader from the InkPop website (on this phone, before connecting to the reader), then choose it here.</small>
+<input id="upd" type="file" accept=".bin" style="margin-top:10px"><button onclick="upd()">Install update</button>
+<div class="bar" style="margin-top:10px"><i id="ubar"></i></div><p id="umsg"></p></div>
 <p><small id="clock"></small></p></div>
 <script>
 var P='';function $(i){return document.getElementById(i)}
@@ -37,6 +41,7 @@ function q(o){return Object.keys(o).map(function(k){return k+'='+encodeURICompon
 function hello(){P=$('pin').value;var t=Math.round(Date.now()/1000),z=new Date().getTimezoneOffset();
 fetch('/hello?'+q({pin:P,t:t,tz:z}),{method:'POST'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){
 $('lock').className='hide';$('app').className='';var d=$('dir');j.folders.forEach(function(f){var o=document.createElement('option');o.value=f;o.textContent=f==''?'Top of the card':f;if(f==j.preferred)o.selected=true;d.appendChild(o)});
+$('ver').textContent='This reader: '+j.modelName+', InkPop '+j.version+'. Use a file whose name has "'+j.model+'" in it.';
 $('clock').textContent=j.clock?'InkPop\'s clock is now set from this phone.':'';list()}).catch(function(){$('perr').textContent='That PIN doesn\'t match. Check the InkPop screen.'})}
 function list(){fetch('/list?'+q({pin:P,dir:$('dir').value})).then(function(r){return r.json()}).then(function(j){var b=$('books');b.innerHTML='';
 if(!j.files.length){b.innerHTML='<small>No books here yet</small>';return}j.files.forEach(function(f){var r=document.createElement('div');r.className='row';
@@ -49,6 +54,12 @@ var dir=$('dir').value;if(/\.(bmp|jpe?g|png)$/i.test(f.name))dir='@sleep';
 x.open('POST','/upload?'+q({pin:P,dir:dir,size:f.size}));x.upload.onprogress=function(ev){if(ev.lengthComputable)e.querySelector('i').style.width=(100*ev.loaded/ev.total)+'%'};
 x.onload=function(){e.querySelector('small').textContent=x.status==200?'sent':'failed';e.querySelector('i').style.width='100%';next()};
 x.onerror=function(){e.querySelector('small').textContent='failed';next()};var fd=new FormData();fd.append('file',f,f.name);x.send(fd);e.querySelector('small').textContent='sending'})()}
+function upd(){var f=$('upd').files[0];if(!f)return;var m=$('umsg');m.className='';m.textContent='Sending... keep this page open';
+var x=new XMLHttpRequest();x.open('POST','/update?'+q({pin:P,size:f.size}));
+x.upload.onprogress=function(ev){if(ev.lengthComputable)$('ubar').style.width=(100*ev.loaded/ev.total)+'%'};
+x.onload=function(){if(x.status==200){m.textContent='Installed! The reader restarts with the new version.'}else{m.className='err';m.textContent='Not installed: '+x.responseText+'. Your reader keeps its current version.'}};
+x.onerror=function(){m.className='err';m.textContent='The connection stopped. Your reader keeps its current version.'};
+var fd=new FormData();fd.append('file',f,f.name);x.send(fd)}
 </script></main></body></html>)HTML";
 }  // namespace beam
 }  // namespace inkpop

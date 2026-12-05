@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <SDCardManager.h>
 #include <WebServer.h>
+#include <Update.h>
 #include <WiFi.h>
 #include <esp_random.h>
 
@@ -26,6 +27,22 @@ size_t uploadSize = 0;
 bool uploadOk = false;
 
 bool pinOk() { return server->arg("pin") == pinCode; }
+
+// This reader's model, as it appears in update file names (inkpop-1.2-x4pro.bin).
+#if FREEINK_DEVICE_X3
+constexpr const char* kModel = "x3";
+constexpr const char* kModelName = "X3";
+#elif FREEINK_DEVICE_X4CLASSIC
+constexpr const char* kModel = "x4classic";
+constexpr const char* kModelName = "X4 Classic";
+#else
+constexpr const char* kModel = "x4pro";
+constexpr const char* kModelName = "X4 Pro";
+#endif
+#ifndef INKPOP_VERSION
+#define INKPOP_VERSION "?"
+#endif
+size_t updateSize = 0;
 
 void (*onChange)() = nullptr;
 void changed() {
@@ -94,7 +111,9 @@ void handleHello() {
     if (i > 0) json += ",";
     json += jsonString(folders[i]);
   }
-  json += "],\"preferred\":" + jsonString(preferred) + ",\"clock\":" + (st.clockSet ? "true" : "false") + "}";
+  json += "],\"preferred\":" + jsonString(preferred) + ",\"clock\":" + (st.clockSet ? "true" : "false") +
+          ",\"model\":" + jsonString(kModel) + ",\"modelName\":" + jsonString(kModelName) +
+          ",\"version\":" + jsonString(INKPOP_VERSION) + "}";
   server->send(200, "application/json", json);
 }
 
@@ -197,6 +216,74 @@ void handleUploadBody() {
   }
 }
 
+// A new InkPop sent from the phone: written to the spare app slot, checked,
+// and only then made the one to start. Anything wrong keeps the current one.
+void handleUpdateBody() {
+  HTTPUpload& up = server->upload();
+  if (up.status == UPLOAD_FILE_START) {
+    st.update = 1;
+    st.updateError = "";
+    const String n = lower(up.filename);
+    if (!pinOk()) {
+      st.update = 3;
+      st.updateError = "wrong PIN";
+    } else if (!n.endsWith(".bin")) {
+      st.update = 3;
+      st.updateError = "that isn't an InkPop update file (.bin)";
+    } else if (n.indexOf(kModel) < 0 || (strcmp(kModel, "x3") != 0 && n.indexOf("x4") < 0)) {
+      st.update = 3;
+      st.updateError = String("this file isn't for the ") + kModelName + " (its name must include \"" + kModel + "\")";
+    } else if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      st.update = 3;
+      st.updateError = Update.errorString();
+    }
+    updateSize = static_cast<size_t>(atol(server->arg("size").c_str()));
+    st.current = up.filename;
+    st.currentPercent = 0;
+    changed();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (st.update != 1) return;
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) {
+      st.update = 3;
+      st.updateError = Update.errorString();
+      Update.abort();
+      changed();
+      return;
+    }
+    const int pct = updateSize > 0 ? static_cast<int>(static_cast<uint64_t>(up.totalSize) * 100 / updateSize) : 0;
+    if (pct / 10 != st.currentPercent / 10) {
+      st.currentPercent = pct;
+      changed();
+    }
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (st.update != 1) return;
+    // end(true) checks the whole image (and that it's for this chip) before
+    // marking it to start next time.
+    if (Update.end(true)) {
+      st.update = 2;
+    } else {
+      st.update = 3;
+      st.updateError = Update.errorString();
+    }
+    st.current = "";
+    changed();
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    if (st.update == 1) Update.abort();
+    st.update = 3;
+    st.updateError = "the transfer stopped";
+    st.current = "";
+    changed();
+  }
+}
+
+void handleUpdateDone() {
+  if (st.update == 2) {
+    server->send(200, "text/plain", "ok");
+  } else {
+    server->send(400, "text/plain", st.updateError.length() > 0 ? st.updateError : String("failed"));
+  }
+}
+
 void handleUploadDone() { server->send(uploadOk ? 200 : 400, "text/plain", uploadOk ? "ok" : "failed"); }
 
 }  // namespace
@@ -219,6 +306,7 @@ bool start(const std::vector<String>& f) {
   server->on("/list", HTTP_GET, handleList);
   server->on("/delete", HTTP_POST, handleDelete);
   server->on("/upload", HTTP_POST, handleUploadDone, handleUploadBody);
+  server->on("/update", HTTP_POST, handleUpdateDone, handleUpdateBody);
   server->onNotFound([]() {  // phones checking for a captive portal get the page too
     server->sendHeader("Location", "http://192.168.4.1/", true);
     server->send(302, "text/plain", "");
