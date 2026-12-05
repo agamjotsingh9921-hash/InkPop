@@ -63,7 +63,7 @@ void stat(Ui& ui, const Rect& col, int row, const char* value, const char* label
 
 // The Origami Fold streak: the paper figure with the streak and the next fold.
 constexpr int16_t kOrigamiH = 84;
-void streakBox(Ui& ui, int16_t y, uint16_t streak, int bestOrigami) {
+void streakBox(Ui& ui, int16_t y, uint16_t streak, int bestOrigami, bool readToday) {
   const int stage = origamiStageFor(streak);
   drawOrigamiProgress(ui, streak, kPad, y, kOrigamiH);
   const int16_t tx = static_cast<int16_t>(kPad + kOrigamiH + 12);
@@ -86,6 +86,8 @@ void streakBox(Ui& ui, int16_t y, uint16_t streak, int bestOrigami) {
   ui.text(Rect{tx, static_cast<int16_t>(y + 10), tw, ui.lineHeight(FontUi)}, text, FontUi);
   if (streak == 0) {
     snprintf(text, sizeof(text), "Read today to make the first fold");
+  } else if (!readToday) {
+    snprintf(text, sizeof(text), "Read today to keep your streak");
   } else if (origamiNextDays(stage) > 0) {
     const unsigned left = origamiNextDays(stage) - streak;
     snprintf(text, sizeof(text), "%s  \xC2\xB7  %s in %u day%s", origamiName(stage), origamiNextName(stage), left,
@@ -163,7 +165,7 @@ void drawHome(Ui& ui, const HomeView& view) {
             FontSmall);
   }
   ui.progressRing(static_cast<int16_t>(w - kPad - 12), static_cast<int16_t>(y + 10), 12, 4, view.card.percent);
-  streakBox(ui, static_cast<int16_t>(continueRect(ui).y - kOrigamiH - 10), view.streak, view.bestOrigami);
+  streakBox(ui, static_cast<int16_t>(continueRect(ui).y - kOrigamiH - 10), view.streak, view.bestOrigami, view.readToday);
 
   button(ui, continueRect(ui), "Continue reading", true);
   button(ui, libraryRect(ui, true), "Library", false);

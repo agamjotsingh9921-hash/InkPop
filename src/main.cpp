@@ -623,7 +623,9 @@ inkpop::HomeView homeView() {
     // The streak still counts if the last reading day was today or yesterday.
     inkpop::Date now;
     const uint32_t today = inkpop::clock::now(&now) ? inkpop::clock::dayNumber(now) + 1 : 0;
+    // (It isn't over until a whole day passes without reading.)
     view.streak = today != 0 && g.lastDay + 1 >= today ? g.streak : 0;
+    view.readToday = today != 0 && g.lastDay == today;
     view.bestOrigami = bestOrigami(g.bestStreak);
   }
   return view;

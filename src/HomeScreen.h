@@ -15,6 +15,7 @@ struct HomeView {
   BookStats stats;
   uint16_t streak = 0;  // days in a row with reading
   int focus = -1;       // buttons-only readers: 0 Continue, 1 Library, 2 Settings, 3 Stats
+  bool readToday = true;  // false: the streak is from yesterday and ends unless you read today
   int bestOrigami = -1; // your "best" figure (chosen in the collection, else the best earned), -1 = none yet
 };
 
