@@ -28,8 +28,10 @@ bool readRecord(const char* path, T* out) {
   FsFile f = SdMan.open(path, O_RDONLY);
   if (!f) return false;
   uint32_t head[2] = {0, 0};
+  // Records written by older versions can be shorter (fields were added at
+  // the end): the missing fields keep their defaults.
   const bool ok = f.read(head, sizeof(head)) == sizeof(head) && head[0] == kMagic && head[1] == kVersion &&
-                  f.read(out, sizeof(T)) == static_cast<int>(sizeof(T));
+                  f.read(out, sizeof(T)) >= 16;
   f.close();
   return ok;
 }
@@ -99,8 +101,14 @@ void ReadingTracker::credit(uint32_t seconds) {
     const int bucket = now.hour >= 5 && now.hour < 12 ? 0 : now.hour >= 12 && now.hour < 17 ? 1 : now.hour >= 17 && now.hour < 21 ? 2 : 3;
     global_.timeOfDay[bucket] += seconds;
     global_.weekday[now.weekday % 7] += seconds;
-    // Streak: days in a row with some reading.
-    if (global_.lastDay != day) {
+    // Streak: days in a row with at least a minute of reading (opening a
+    // book for a moment, or a quick test, doesn't count).
+    if (global_.todayDay != day) {
+      global_.todayDay = day;
+      global_.todaySeconds = 0;
+    }
+    global_.todaySeconds += seconds;
+    if (global_.lastDay != day && global_.todaySeconds >= kStreakDaySeconds) {
       global_.streak = global_.lastDay + 1 == day ? static_cast<uint16_t>(global_.streak + 1) : 1;
       global_.lastDay = day;
       if (global_.streak > global_.bestStreak) global_.bestStreak = global_.streak;

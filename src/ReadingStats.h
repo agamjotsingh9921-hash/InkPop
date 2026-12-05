@@ -25,7 +25,14 @@ struct GlobalStats {
   uint32_t lastDay = 0;      // last day with reading
   uint16_t streak = 0;       // days in a row, ending on lastDay
   uint16_t bestStreak = 0;
+  // Added in 1.2 (older saved stats simply lack them): reading time so far
+  // today, so a day counts for the streak only after a real minute of it.
+  uint32_t todayDay = 0;
+  uint32_t todaySeconds = 0;
 };
+
+// Reading needed in a day before it counts for the streak.
+constexpr uint32_t kStreakDaySeconds = 60;
 
 // Tracks the open book. Call start() when a book opens, pageTurned() on every
 // page turn, and save() whenever the position is saved.
