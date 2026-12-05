@@ -129,6 +129,7 @@ void gotoTab(Ui& ui, const MenuState& st) {
   char chapters[40];
   snprintf(chapters, sizeof(chapters), "Chapters (%u)", static_cast<unsigned>(st.chapterCount));
   button(ui, wideButton(ui, static_cast<int16_t>(top(ui) + 228)), chapters, false);
+  button(ui, wideButton(ui, static_cast<int16_t>(top(ui) + 330)), "Search in book", false);
   if (st.chapter != nullptr && st.chapter[0] != '\0') {
     char now[96];
     snprintf(now, sizeof(now), "Now reading: %s", st.chapter);
@@ -242,6 +243,7 @@ std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& st) {
       add(MenuHit::GotoPercent, Rect{kPad, static_cast<int16_t>(top(ui) + 108), contentW(ui), kBarH});
       add(MenuHit::Go, goRect(ui));
       add(MenuHit::Chapters, wideButton(ui, static_cast<int16_t>(top(ui) + 228)));
+      add(MenuHit::Search, wideButton(ui, static_cast<int16_t>(top(ui) + 330)));
       break;
     case MenuTab::Marks: {
       add(MenuHit::AddMark, halfButton(ui, 0));
@@ -346,6 +348,7 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
       }
       if (sliderHit(0, MenuHit::GotoPercent, 0)) return tap;
       if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 228)), x, y)) tap.hit = MenuHit::Chapters;
+      if (inside(wideButton(ui, static_cast<int16_t>(top(ui) + 330)), x, y)) tap.hit = MenuHit::Search;
       return tap;
     case MenuTab::Marks: {
       if (inside(halfButton(ui, 0), x, y)) {

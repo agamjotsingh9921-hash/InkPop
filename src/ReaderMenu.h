@@ -65,6 +65,7 @@ enum class MenuHit : uint8_t {
   Highlight,   // start selecting words to highlight
   Highlights,  // open the list of highlights
   AutoTurn,    // index = choice in kAutoTurnSeconds
+  Search,      // open "Search in book"
 };
 
 struct MenuTap {
