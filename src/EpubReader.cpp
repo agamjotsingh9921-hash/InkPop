@@ -129,15 +129,20 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   }
   bookArena_.reset();
   scratch_.reset();
-  const BookStatus status = book_.open(source_, bookArena_, scratch_);
+  // Plain-text books (.txt) are one chapter laid out by the same engine, so
+  // they get the same reading settings, menu, Go to, bookmarks, highlights
+  // and search as EPUBs.
+  const size_t plen = strlen(path);
+  txt_ = plen > 4 && strcasecmp(path + plen - 4, ".txt") == 0;
+  const BookStatus status = txt_ ? BookStatus::Ok : book_.open(source_, bookArena_, scratch_);
   if (status != BookStatus::Ok) {
     Serial.printf("[inkpop] EPUB open failed: %s\n", bookStatusName(status));
     error_ = status == BookStatus::OutOfMemory ? "too big for this reader's memory" : "the book's files look damaged";
     source_.close();
     return false;
   }
-  if (book_.metadata().title[0] != '\0') title_ = book_.metadata().title;
-  params_.language = book_.metadata().language[0] != '\0' ? book_.metadata().language : "en";
+  if (!txt_ && book_.metadata().title[0] != '\0') title_ = book_.metadata().title;
+  params_.language = !txt_ && book_.metadata().language[0] != '\0' ? book_.metadata().language : "en";
   // Break long words at the line end (English patterns), so justified lines
   // don't stretch with big gaps. Other languages keep whole words.
   const bool english = strncasecmp(params_.language, "en", 2) == 0;
@@ -152,7 +157,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     source_.close();
     return false;
   }
-  Serial.printf("[inkpop] EPUB \"%s\": %u chapters\n", title_.c_str(), static_cast<unsigned>(book_.spineCount()));
+  Serial.printf("[inkpop] EPUB \"%s\": %u chapters\n", title_.c_str(), static_cast<unsigned>(spineCount()));
 
   // Lay out the whole book now (only the first time it's opened), so page
   // turns never stop to prepare a chapter.
@@ -160,8 +165,13 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     close();
     return false;
   }
-  findCover();
-  builtin_ = coverHref_ == nullptr ? builtinCoverFor(path) : nullptr;
+  if (txt_) {
+    coverHref_ = nullptr;
+    builtin_ = nullptr;
+  } else {
+    findCover();
+    builtin_ = coverHref_ == nullptr ? builtinCoverFor(path) : nullptr;
+  }
   loadSizes();
   sizesChecked_ = 0;
   // Read the sizes of chapters prepared earlier right away (quick: one small
@@ -173,7 +183,7 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
   // Resume at a saved position when there is one.
   if (start != nullptr && start->a == kCoverPosition) {
     onCover_ = true;
-  } else if (start != nullptr && start->a < book_.spineCount() && loadChapter(start->a) &&
+  } else if (start != nullptr && start->a < spineCount() && loadChapter(start->a) &&
              chapter_.pageCount() > 0) {
     if (start->b & kFractionFlag) {
       const uint32_t frac = start->b & 0xFFFFu;
@@ -185,10 +195,10 @@ bool EpubReader::open(const char* path, const String& title, BusyCallback busy, 
     open_ = true;
     return true;
   } else {
-    onCover_ = true;  // a new book starts at its cover
+    onCover_ = !txt_;  // a new book starts at its cover (plain text has none)
   }
   // Load the first chapter that has any pages.
-  for (size_t s = firstChapter(); s < book_.spineCount(); ++s) {
+  for (size_t s = firstChapter(); s < spineCount(); ++s) {
     if (loadChapter(s) && chapter_.pageCount() > 0) {
       page_ = 0;
       open_ = true;
@@ -214,7 +224,7 @@ bool EpubReader::prepareBook() {
   // changing the text size no longer waits for the whole book.
   return true;
 #endif
-  const size_t total = book_.spineCount();
+  const size_t total = spineCount();
   size_t todo = 0;
   for (size_t s = 0; s < total; ++s) {
     if (!chapterCached(s)) ++todo;
@@ -253,8 +263,8 @@ void EpubReader::findCover() {
 size_t EpubReader::firstChapter() const {
   // Many books start with a chapter that only shows the cover picture; with a
   // real cover page in front, skip it so the cover doesn't appear twice.
-  if (coverHref_ == nullptr || book_.spineCount() < 2) return 0;
-  const ManifestItem* first = book_.spineItem(0);
+  if (coverHref_ == nullptr || spineCount() < 2) return 0;
+  const ManifestItem* first = spineAt(0);
   if (first == nullptr) return 0;
   const bool coverish = (first->href != nullptr && (strcasestr(first->href, "cover") != nullptr ||
                                                      strcasestr(first->href, "titlepage") != nullptr)) ||
@@ -293,10 +303,10 @@ void EpubReader::release() {
 
 bool EpubReader::layoutChapter(size_t spine) {
   stopBackground();  // one cache file is written at a time
-  const ManifestItem* item = book_.spineItem(spine);
-  if (item == nullptr) return false;
-  const ZipEntry* entry = book_.zip().find(item->href);
-  if (entry == nullptr) {
+  const ManifestItem* item = txt_ ? nullptr : spineAt(spine);
+  if (!txt_ && item == nullptr) return false;
+  const ZipEntry* entry = txt_ ? nullptr : book_.zip().find(item->href);
+  if (!txt_ && entry == nullptr) {
     Serial.printf("[inkpop] chapter %u missing from the book\n", static_cast<unsigned>(spine));
     return false;
   }
@@ -315,7 +325,8 @@ bool EpubReader::layoutChapter(size_t spine) {
   }
   uint32_t totalChars = 0;
   const BookStatus ls =
-      ChapterLayout::layout(source_, book_.zip(), *entry, item->href, params_, scratch_, writer, nullptr, &totalChars);
+      txt_ ? ChapterLayout::layoutPlainText(source_, params_, scratch_, writer, nullptr, &totalChars)
+           : ChapterLayout::layout(source_, book_.zip(), *entry, item->href, params_, scratch_, writer, nullptr, &totalChars);
   writer.setTotalChars(totalChars);
   if (!writer.finish() || ls != BookStatus::Ok) {
     Serial.printf("[inkpop] chapter %u layout failed: %s\n", static_cast<unsigned>(spine), bookStatusName(ls));
@@ -369,11 +380,11 @@ bool EpubReader::backgroundWork() {
 #if INKPOP_LITE
   return false;
 #else
-  if (!open_ || bgAllDone_) return false;
+  if (!open_ || bgAllDone_ || txt_) return false;
   if (bgSpine_ < 0) {
     if (charsDirty_) saveSizes();
     // Next chapter to prepare: the ones after the current chapter first.
-    const size_t n = book_.spineCount();
+    const size_t n = spineCount();
     int next = -1;
     for (size_t k = 1; k <= n && next < 0; ++k) {
       const size_t s = (spine_ + k) % n;
@@ -384,7 +395,7 @@ bool EpubReader::backgroundWork() {
       measureChapters();
       return false;
     }
-    const ManifestItem* item = book_.spineItem(static_cast<size_t>(next));
+    const ManifestItem* item = spineAt(static_cast<size_t>(next));
     const ZipEntry* entry = item != nullptr ? book_.zip().find(item->href) : nullptr;
     if (bgMem_[0] == nullptr) {
       bgMem_[0] = allocLarge(kScratchArena);
@@ -441,7 +452,7 @@ bool EpubReader::backgroundWork() {
 }
 
 void EpubReader::loadSizes() {
-  const size_t n = book_.spineCount();
+  const size_t n = spineCount();
   chars_.assign(n, kUnknownChars);
   charsDirty_ = false;
   if (n == 0) return;
@@ -934,7 +945,7 @@ bool EpubReader::stepPage() {
     ++page_;
     return true;
   }
-  for (size_t s = spine_ + 1; s < book_.spineCount(); ++s) {
+  for (size_t s = spine_ + 1; s < spineCount(); ++s) {
     if (loadChapter(s) && chapter_.pageCount() > 0) {
       page_ = 0;
       return true;
@@ -993,32 +1004,37 @@ bool EpubReader::prevPage() {
 
 // ------------------------------------------------------- contents and jumps
 
-size_t EpubReader::tocCount() const { return open_ ? book_.tocCount() : 0; }
+size_t EpubReader::tocCount() const { return open_ ? tocTotal() : 0; }
+
+size_t EpubReader::spineCount() const { return txt_ ? 1 : book_.spineCount(); }
+size_t EpubReader::tocTotal() const { return txt_ ? 0 : book_.tocCount(); }
+const TocEntry* EpubReader::tocAt(size_t i) const { return txt_ ? nullptr : book_.tocEntry(i); }
+const ManifestItem* EpubReader::spineAt(size_t s) const { return txt_ ? nullptr : book_.spineItem(s); }
 
 const char* EpubReader::tocTitle(size_t i) const {
-  const TocEntry* e = book_.tocEntry(i);
+  const TocEntry* e = tocAt(i);
   return e != nullptr && e->title != nullptr ? e->title : "";
 }
 
 uint8_t EpubReader::tocDepth(size_t i) const {
-  const TocEntry* e = book_.tocEntry(i);
+  const TocEntry* e = tocAt(i);
   return e != nullptr ? e->depth : 0;
 }
 
 int EpubReader::spineForHref(const char* href) const {
   if (href == nullptr) return -1;
-  for (size_t s = 0; s < book_.spineCount(); ++s) {
-    const ManifestItem* item = book_.spineItem(s);
+  for (size_t s = 0; s < spineCount(); ++s) {
+    const ManifestItem* item = spineAt(s);
     if (item != nullptr && item->href != nullptr && strcmp(item->href, href) == 0) return static_cast<int>(s);
   }
   return -1;
 }
 
 int EpubReader::tocSpine(size_t i) const {
-  if (tocSpine_.size() != book_.tocCount()) {
-    tocSpine_.assign(book_.tocCount(), -1);
+  if (tocSpine_.size() != tocTotal()) {
+    tocSpine_.assign(tocTotal(), -1);
     for (size_t k = 0; k < tocSpine_.size(); ++k) {
-      const TocEntry* e = book_.tocEntry(k);
+      const TocEntry* e = tocAt(k);
       tocSpine_[k] = static_cast<int16_t>(e != nullptr ? spineForHref(e->href) : -1);
     }
   }
@@ -1027,7 +1043,7 @@ int EpubReader::tocSpine(size_t i) const {
 
 int EpubReader::tocPage(size_t i) const {
   if (tocSpine(i) != static_cast<int>(spine_) || chapter_.pageCount() == 0) return -1;
-  const TocEntry* e = book_.tocEntry(i);
+  const TocEntry* e = tocAt(i);
   if (e == nullptr) return -1;
   if (e->fragment == nullptr || e->fragment[0] == '\0') return 0;
   uint32_t ch = 0;
@@ -1042,7 +1058,7 @@ int EpubReader::currentToc() const {
   // the file their headings' positions decide.
   if (!open_) return -1;
   int best = -1;
-  for (size_t i = 0; i < book_.tocCount(); ++i) {
+  for (size_t i = 0; i < tocTotal(); ++i) {
     const int s = tocSpine(i);
     if (s < 0) continue;
     if (static_cast<size_t>(s) < spine_) {
@@ -1067,7 +1083,7 @@ void EpubReader::chapterRange(uint32_t* first, uint32_t* end) const {
   if (t < 0 || tocSpine(static_cast<size_t>(t)) != static_cast<int>(spine_)) return;
   const int start = tocPage(static_cast<size_t>(t));
   if (start > 0) *first = static_cast<uint32_t>(start);
-  for (size_t i = static_cast<size_t>(t) + 1; i < book_.tocCount(); ++i) {
+  for (size_t i = static_cast<size_t>(t) + 1; i < tocTotal(); ++i) {
     if (tocSpine(i) != static_cast<int>(spine_)) continue;
     const int p = tocPage(i);
     if (p > static_cast<int>(*first)) {
@@ -1090,7 +1106,7 @@ uint32_t EpubReader::chapterPages() const {
 }
 
 bool EpubReader::jumpToToc(size_t i) {
-  const TocEntry* e = book_.tocEntry(i);
+  const TocEntry* e = tocAt(i);
   if (e == nullptr) return false;
   const int s = spineForHref(e->href);
   if (s < 0 || !loadChapter(static_cast<size_t>(s)) || chapter_.pageCount() == 0) return false;
@@ -1106,18 +1122,18 @@ bool EpubReader::jumpToToc(size_t i) {
 }
 
 bool EpubReader::jumpToPercent(int percent) {
-  if (book_.spineCount() == 0) return false;
+  if (spineCount() == 0) return false;
   if (percent < 0) percent = 0;
   if (percent > 100) percent = 100;
   // Inverse of percent(): find the chapter holding that share of the book.
-  if (spineStart_.size() != book_.spineCount() + 1) measureChapters();
+  if (spineStart_.size() != spineCount() + 1) measureChapters();
   const uint64_t target = static_cast<uint64_t>(percent) * spineStart_.back() / 100u;
   size_t s = 0;
-  while (s + 1 < book_.spineCount() && spineStart_[s + 1] <= target) ++s;
+  while (s + 1 < spineCount() && spineStart_[s + 1] <= target) ++s;
   const uint64_t size = spineStart_[s + 1] - spineStart_[s];
   uint32_t frac = size > 0 ? static_cast<uint32_t>(((target - spineStart_[s]) << 16) / size) : 0;
   if (frac > 0xFFFF) frac = 0xFFFF;
-  for (; s < book_.spineCount(); ++s, frac = 0) {
+  for (; s < spineCount(); ++s, frac = 0) {
     if (loadChapter(s) && chapter_.pageCount() > 0) {
       onCover_ = false;
       page_ = static_cast<uint32_t>((static_cast<uint64_t>(frac) * chapter_.pageCount()) >> 16);
@@ -1185,7 +1201,7 @@ std::vector<EpubReader::SearchHit> EpubReader::search(const char* query, size_t 
   if (!open_ || needle.length() == 0) return hits;
   const ReadingPosition keep = position();
   const bool keepCover = onCover_;
-  const size_t n = book_.spineCount();
+  const size_t n = spineCount();
   int shown = -1;
   for (size_t s = firstChapter(); s < n && hits.size() < max; ++s) {
     const int pct = static_cast<int>(s * 100 / (n > 0 ? n : 1));
@@ -1254,7 +1270,7 @@ bool EpubReader::jumpTo(const ReadingPosition& pos) {
     onCover_ = true;
     return true;
   }
-  if (pos.a >= book_.spineCount() || !loadChapter(pos.a) || chapter_.pageCount() == 0) return false;
+  if (pos.a >= spineCount() || !loadChapter(pos.a) || chapter_.pageCount() == 0) return false;
   onCover_ = false;
   page_ = chapter_.pageForChar(pos.b);
   if (page_ >= chapter_.pageCount()) page_ = chapter_.pageCount() - 1;
@@ -1262,7 +1278,7 @@ bool EpubReader::jumpTo(const ReadingPosition& pos) {
 }
 
 String EpubReader::author() const {
-  if (open_ && book_.metadata().author[0] != '\0') return String(book_.metadata().author);
+  if (open_ && !txt_ && book_.metadata().author[0] != '\0') return String(book_.metadata().author);
   return String(builtinCoverAuthor(builtin_));
 }
 
@@ -1325,13 +1341,13 @@ void EpubReader::measureChapters() {
   // pages, maps, picture pages and heavy markup don't eat into progress (by
   // file size, Troy showed 14% one page after its cover). Chapters not laid
   // out yet are estimated from their file size until they are.
-  const size_t n = book_.spineCount();
+  const size_t n = spineCount();
   spineStart_.assign(n + 1, 0);
   if (chars_.size() != n) chars_.assign(n, kUnknownChars);
   uint64_t knownChars = 0, knownBytes = 0;
   std::vector<uint32_t> bytes(n, 0);
   for (size_t s = 0; s < n; ++s) {
-    const ManifestItem* item = book_.spineItem(s);
+    const ManifestItem* item = spineAt(s);
     const ZipEntry* entry = item != nullptr ? book_.zip().find(item->href) : nullptr;
     bytes[s] = entry != nullptr ? entry->uncompressedSize : 0;
     // The text-to-file ratio comes from chapters that hold text (a picture
@@ -1377,7 +1393,7 @@ uint32_t EpubReader::chapterFraction() const {
 
 int EpubReader::percent() const {
   if (onCover_) return 0;
-  if (spineStart_.size() != book_.spineCount() + 1 || spine_ >= book_.spineCount()) return 0;
+  if (spineStart_.size() != spineCount() + 1 || spine_ >= spineCount()) return 0;
   // The chapters before this one plus how far into this one, weighted by size.
   const uint64_t before = spineStart_[spine_];
   const uint64_t size = spineStart_[spine_ + 1] - spineStart_[spine_];

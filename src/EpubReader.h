@@ -126,6 +126,12 @@ class EpubReader {
   bool drawPictureFile(Ui& ui, const char* path);
  private:
   size_t firstChapter() const;       // first readable chapter (skips a cover-only one)
+  // The book's parts, or for plain text (txt_) its single chapter and no contents.
+  bool txt_ = false;
+  size_t spineCount() const;
+  size_t tocTotal() const;
+  const freeink::book::TocEntry* tocAt(size_t i) const;
+  const freeink::book::ManifestItem* spineAt(size_t s) const;
   int spineForHref(const char* href) const;
 
   // Working memory (PSRAM). Sizes follow the engine's guidance: the book

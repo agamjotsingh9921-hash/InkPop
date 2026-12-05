@@ -728,15 +728,24 @@ void showHome(bool full = false) {
 }
 
 void openBook(const Book& b) {
-  readingEpub = b.format == BookFormat::Epub;
+  // TXT books are read by the same engine as EPUBs (one chapter, no cover),
+  // so they have the same settings, menu, bookmarks, highlights and search.
+  const bool isEpub = b.format == BookFormat::Epub;
+  readingEpub = true;
   inkpop::ReadingPosition saved;
   bool resume = inkpop::loadPosition(b.path.c_str(), &saved);
+  if (resume && !isEpub && saved.b == 0 && saved.a != inkpop::EpubReader::kCoverPosition) {
+    // Saved by the old TXT reader (1.1 and before): a byte offset in .a.
+    // Characters are close to bytes for most text, so it lands near there.
+    saved.b = saved.a;
+    saved.a = 0;
+  }
   inkpop::CrossInkPosition old;
   // InkPop's own position only counts if you've actually started reading here;
   // a position still on the cover or the opening page lets CrossInk's win.
-  const bool barelyStarted = resume && readingEpub &&
+  const bool barelyStarted = resume && isEpub &&
                              (saved.a == inkpop::EpubReader::kCoverPosition || (saved.a <= 1 && saved.b < 200));
-  if ((!resume || barelyStarted) && readingEpub && inkpop::importCrossInkPosition(b.path.c_str(), &old) &&
+  if ((!resume || barelyStarted) && isEpub && inkpop::importCrossInkPosition(b.path.c_str(), &old) &&
       (!resume || saved.a == inkpop::EpubReader::kCoverPosition || old.spine > saved.a)) {
     // First time in InkPop: continue where CrossInk left off (same chapter,
     // same share of the chapter; page layouts differ between the two).
@@ -754,7 +763,7 @@ void openBook(const Book& b) {
     if (readingEpub) {
       snprintf(why, sizeof(why), "Reason: %s (free memory %u KB)", epub.error(),
                static_cast<unsigned>(ESP.getFreeHeap() / 1024));
-      showNotice("Couldn't open this EPUB", why);
+      showNotice(isEpub ? "Couldn't open this EPUB" : "Couldn't open this book", why);
     } else {
       showNotice("Couldn't open this book");
     }
