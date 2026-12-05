@@ -40,9 +40,10 @@ Rect markRow(const Ui& ui, int i) {
   return Rect{kPad, static_cast<int16_t>(top(ui) + 140 + i * 50), contentW(ui), 46};
 }
 Rect finishedRect(const Ui& ui) { return wideButton(ui, static_cast<int16_t>(top(ui) + 350)); }
+// Marks tab: + Bookmark, Highlight, Look up.
 Rect halfButton(const Ui& ui, int i) {
-  const int16_t w = static_cast<int16_t>((contentW(ui) - 12) / 2);
-  return Rect{static_cast<int16_t>(kPad + i * (w + 12)), static_cast<int16_t>(top(ui) + 80), w, kButtonH};
+  const int16_t w = static_cast<int16_t>((contentW(ui) - 2 * 10) / 3);
+  return Rect{static_cast<int16_t>(kPad + i * (w + 10)), static_cast<int16_t>(top(ui) + 80), w, kButtonH};
 }
 Rect highlightsRect(const Ui& ui) { return wideButton(ui, static_cast<int16_t>(top(ui) + 296)); }
 Rect markDelete(const Ui& ui, int i) {
@@ -139,7 +140,8 @@ void gotoTab(Ui& ui, const MenuState& st) {
 
 void marksTab(Ui& ui, const MenuState& st) {
   button(ui, halfButton(ui, 0), "+ Bookmark", true);
-  button(ui, halfButton(ui, 1), "Highlight text", true);
+  button(ui, halfButton(ui, 1), "Highlight", true);
+  button(ui, halfButton(ui, 2), "Look up", true);
   char hl[32];
   snprintf(hl, sizeof(hl), "Highlights (%d)", st.highlightCount);
   button(ui, highlightsRect(ui), hl, false);
@@ -248,6 +250,7 @@ std::vector<MenuItem> menuItems(const Ui& ui, const MenuState& st) {
     case MenuTab::Marks: {
       add(MenuHit::AddMark, halfButton(ui, 0));
       add(MenuHit::Highlight, halfButton(ui, 1));
+      add(MenuHit::LookUp, halfButton(ui, 2));
       const int n = st.marks != nullptr ? static_cast<int>(st.marks->size()) : 0;
       for (int i = 0; i < kVisibleMarks && i < n; ++i) add(MenuHit::Mark, markRow(ui, i), n - 1 - i);
       add(MenuHit::Highlights, highlightsRect(ui));
@@ -353,6 +356,10 @@ MenuTap readerMenuHit(const Ui& ui, const MenuState& st, int16_t x, int16_t y) {
     case MenuTab::Marks: {
       if (inside(halfButton(ui, 0), x, y)) {
         tap.hit = MenuHit::AddMark;
+        return tap;
+      }
+      if (inside(halfButton(ui, 2), x, y)) {
+        tap.hit = MenuHit::LookUp;
         return tap;
       }
       if (inside(halfButton(ui, 1), x, y)) {

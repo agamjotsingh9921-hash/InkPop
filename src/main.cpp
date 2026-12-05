@@ -30,6 +30,7 @@
 #include "Highlights.h"
 #include "Origami.h"
 #include "Keyboard.h"
+#include "Dictionary.h"
 #include "SearchScreen.h"
 #include <SDCardManager.h>
 #include "PickScreen.h"
@@ -99,6 +100,7 @@ std::vector<inkpop::Bookmark> marks;  // bookmarks of the open book
 std::vector<inkpop::Highlight> highlights;  // highlights of the open book
 // Highlighting: 0 = off, 1 = tap the first word, 2 = tap the last word, 3 = save?
 int hlStep = 0;
+bool hlLookup = false;  // the word cursor is choosing a word to look up (dictionary)
 int hlFirst = -1, hlLast = -1;
 int hlSel = 0, hlTop = 0;  // highlights list position
 int chapterSel = 0, chapterTop = 0;   // chapter list position
@@ -1417,6 +1419,7 @@ void showHighlighting() {
   if (buttonsOnly()) {
     msg = hlStep == 1 ? "Move to the first word, OK" : (hlStep == 2 ? "Move to the last word, OK" : "OK: save   Back: cancel");
   }
+  if (hlLookup) msg = buttonsOnly() ? "Move to a word, OK to look it up" : "Tap a word to look it up";
   const int16_t lh = ui.lineHeight(inkpop::FontUi);
   ui.text(Rect{static_cast<int16_t>(kPad + 140), static_cast<int16_t>(y + (kHlBarH - lh) / 2 + 2),
                static_cast<int16_t>(w - 2 * kPad - 280), lh},
@@ -1431,6 +1434,50 @@ void showHighlighting() {
   ui.present();
 }
 
+// ---------------------------------------------------------- dictionary
+
+bool defOpen = false;   // the meaning panel is over the page
+int defWordIndex = -1;
+int defFocus = 1;       // buttons-only: 0 Highlight, 1 Close
+String defShown;
+inkpop::Definition def;
+inkpop::LookupResult defResult = inkpop::LookupResult::NotFound;
+
+void drawDefinitionPanel() {
+  renderBook();
+  inkpop::drawDefinition(ui, defShown.c_str(), defResult, def, buttonsOnly() ? defFocus : -1);
+  ui.present();
+}
+
+void showDefinition(int word) {
+  if (word < 0) return;
+  defWordIndex = word;
+  defShown = epub.wordsText(word, word);
+  defResult = inkpop::lookUp(defShown.c_str(), &def);
+  defOpen = true;
+  defFocus = 1;
+  epub.setSelection(word, word);  // the word stays marked under the panel
+  drawDefinitionPanel();
+}
+
+void closeDefinition() {
+  defOpen = false;
+  epub.setSelection(-1, -1);
+  renderBook();
+  ui.present();
+}
+
+void startHighlighting(int firstWord);
+// The panel's buttons: 0 starts a highlight at the word, 1 closes.
+void definitionAction(int choice) {
+  if (choice == 0) {
+    defOpen = false;
+    startHighlighting(defWordIndex);
+  } else if (choice == 1) {
+    closeDefinition();
+  }
+}
+
 void startHighlighting(int firstWord) {
   if (!readingEpub || epub.onCover()) return;
   hlFirst = firstWord;
@@ -1442,6 +1489,7 @@ void startHighlighting(int firstWord) {
 
 void stopHighlighting() {
   hlStep = 0;
+  hlLookup = false;
   epub.setSelection(-1, -1);
   renderBook();
   ui.present(true);
@@ -1484,6 +1532,12 @@ bool highlightInput(bool tapped, const freeink::ui::Point& tap, bool anyButton) 
   } else if (tap.y < ui.height() - kHlBarH) {
     const int word = epub.wordAt(tap.x, tap.y);
     if (word < 0) return true;
+    if (hlStep == 1 && hlLookup) {
+      hlStep = 0;
+      hlLookup = false;
+      showDefinition(word);
+      return true;
+    }
     if (hlStep == 1) {
       hlFirst = word;
       hlStep = 2;
@@ -1737,12 +1791,27 @@ bool buttonsInput(const Keys& k) {
 
   switch (screen) {
     case Screen::Reader:
+      if (defOpen) {
+        if (k.back) {
+          closeDefinition();
+        } else if (k.left || k.right || k.up || k.down) {
+          defFocus = 1 - defFocus;
+          drawDefinitionPanel();
+        } else if (k.ok) {
+          definitionAction(defFocus);
+        }
+        return true;
+      }
       if (hlStep > 0) {
         const int n = epub.wordCount();
         if (k.back) {
           stopHighlighting();
         } else if (k.ok) {
-          if (hlStep == 1) {
+          if (hlStep == 1 && hlLookup) {
+            hlStep = 0;
+            hlLookup = false;
+            showDefinition(hlCursor);
+          } else if (hlStep == 1) {
             hlFirst = hlCursor;
             hlStep = 2;
             showHighlighting();
@@ -1899,6 +1968,13 @@ void handleMenuTap(const inkpop::MenuTap& hit) {
       break;
     case MenuHit::Highlight:
       if (closeMenu(false)) startHighlighting(-1);
+      break;
+    case MenuHit::LookUp:
+      if (closeMenu(false)) {
+        startHighlighting(-1);
+        hlLookup = true;
+        showHighlighting();
+      }
       break;
     case MenuHit::Highlights:
       if (closeMenu(false)) {
@@ -2134,12 +2210,12 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen == Screen::Reader && hlStep == 0 && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen == Screen::Reader && hlStep == 0 && !defOpen && readingEpub && inkpop::isPullUp(swipeStart.y, swipeEnd.y, ui.height())) {
     openMenu();
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && screen != Screen::Origami && screen != Screen::Search && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && screen != Screen::Origami && screen != Screen::Search && hlStep == 0 && !defOpen && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -2244,16 +2320,25 @@ void loop() {
       break;
 
     case Screen::Reader:
+      if (defOpen) {
+        // The meaning panel: Highlight / Close, a tap on the page closes it.
+        if (tapped) {
+          definitionAction(inkpop::definitionHit(ui, tap.x, tap.y));
+        } else if (home || power || left || right) {
+          closeDefinition();
+        }
+        break;
+      }
       if (highlightInput(tapped, tap, home || power || left || right)) break;
       {
-        // Hold a word to start a highlight there.
+        // Hold a word: its meaning, with a button to highlight from there.
         float lx = 0, ly = 0;
         if (readingEpub && !epub.onCover() && input.wasTouchLongPress(lx, ly)) {
           const freeink::ui::Point p = ui.touchToCanvas(lx, ly);
           const int word = epub.wordAt(p.x, p.y);
           if (word >= 0) {
             input.suppressTouchContact();
-            startHighlighting(word);
+            showDefinition(word);
             break;
           }
         }
@@ -2587,7 +2672,7 @@ void loop() {
   makeMissingCovers();
   // Auto page turn: the next page after the chosen time, counted from the
   // last page turn or press (so turning or tapping yourself resets the wait).
-  if (autoTurn > 0 && screen == Screen::Reader && !menuOpen && !shadeOpen && hlStep == 0) {
+  if (autoTurn > 0 && screen == Screen::Reader && !menuOpen && !shadeOpen && hlStep == 0 && !defOpen) {
     const unsigned long since = millis() - (lastActivity > lastAutoTurn ? lastActivity : lastAutoTurn);
     if (since >= inkpop::kAutoTurnSeconds[autoTurn] * 1000UL) {
       lastAutoTurn = millis();
