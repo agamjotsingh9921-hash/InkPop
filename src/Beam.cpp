@@ -162,7 +162,12 @@ void handleUploadBody() {
     const String name = up.filename;
     const String n = lower(name);
     if (!pinOk() || !safeName(name)) return;
-    if (dir == "@sleep") {
+    if (dir == "@dict") {
+      // The dictionary file goes to /dictionary.
+      if (!n.endsWith(".dict")) return;
+      if (!SdMan.exists("/dictionary")) SdMan.mkdir("/dictionary", true);
+      uploadPath = "/dictionary/" + name;
+    } else if (dir == "@sleep") {
       // Pictures become sleep screen wallpapers.
       if (!(n.endsWith(".bmp") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png"))) return;
       if (!SdMan.exists("/wallpapers")) SdMan.mkdir("/wallpapers", true);

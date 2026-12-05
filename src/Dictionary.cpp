@@ -61,8 +61,14 @@ String cleanWord(const char* raw) {
   String w;
   for (const char* p = raw; *p != '\0'; ++p) {
     const uint8_t c = static_cast<uint8_t>(*p);
-    if (c == 0xE2 && p[1] == '\x80' && (p[2] == '\x99' || p[2] == '\x98')) {  // curly apostrophe
-      w += '\'';
+    if (c == 0xE2 && p[1] == '\x80' && p[2] != '\0') {
+      if (p[2] == '\x99' || p[2] == '\x98') {  // curly apostrophe
+        w += '\'';
+        p += 2;
+        continue;
+      }
+      // Curly quotes, dashes, ellipsis: punctuation.
+      if (w.length() > 0) break;
       p += 2;
       continue;
     }
@@ -140,7 +146,7 @@ LookupResult lookUp(const char* raw, Definition* out) {
     String text;
     if (!findWord(f, count, textStart, tries[i].c_str(), &text)) continue;
     String word = tries[i];
-    if (text.indexOf('\n') < 0 && text.indexOf('#') < 0) {
+    if (text.length() > 0 && text.indexOf("\n") < 0 && text.indexOf("#") < 0) {
       // A "see word" redirect: look up the base word.
       word = text;
       if (!findWord(f, count, textStart, word.c_str(), &text, 1)) continue;
@@ -185,7 +191,7 @@ void drawDefinition(Ui& ui, const char* shownWord, LookupResult result, const De
     int start = 0;
     const String& t = def.text;
     while (start < static_cast<int>(t.length()) && y + sh <= bottom) {
-      int end = t.indexOf('\n', start);
+      int end = t.indexOf("\n", start);
       if (end < 0) end = t.length();
       const String line = t.substring(start, end);
       start = end + 1;

@@ -26,8 +26,8 @@ label{display:block;font-weight:600;margin:12px 0 6px}
 <button onclick="hello()">Connect</button><p id="perr" class="err"></p></div>
 <div id="app" class="hide">
 <div class="card"><label for="dir">Put books in</label><select id="dir" onchange="list()"></select>
-<label for="files">Books (.epub, .txt) or wallpapers for the sleep screen (.jpg, .png, .bmp)</label>
-<input id="files" type="file" multiple accept=".epub,.txt,.jpg,.jpeg,.png,.bmp">
+<label for="files">Books (.epub, .txt), wallpapers for the sleep screen (.jpg, .png, .bmp) or the dictionary (.dict)</label>
+<input id="files" type="file" multiple accept=".epub,.txt,.jpg,.jpeg,.png,.bmp,.dict">
 <button onclick="send()">Send to InkPop</button><div id="queue"></div></div>
 <div class="card"><label>Already in this folder</label><div id="books"><small>Loading...</small></div></div>
 <div class="card"><label>Update InkPop</label><p id="ver" style="margin:0 0 8px"></p>
@@ -50,7 +50,7 @@ x.onclick=function(){if(confirm('Delete '+f+'?'))fetch('/delete?'+q({pin:P,dir:$
 function send(){var fs=[].slice.call($('files').files);if(!fs.length)return;var Q=$('queue');Q.innerHTML='';
 var items=fs.map(function(f){var e=document.createElement('div');e.className='file';e.innerHTML='<div style="flex:1"><div class="n"></div><div class="bar"><i></i></div></div><small>waiting</small>';e.querySelector('.n').textContent=f.name;Q.appendChild(e);return e});
 var i=0;(function next(){if(i>=fs.length){list();return}var f=fs[i],e=items[i];i++;var x=new XMLHttpRequest();
-var dir=$('dir').value;if(/\.(bmp|jpe?g|png)$/i.test(f.name))dir='@sleep';
+var dir=$('dir').value;if(/\.(bmp|jpe?g|png)$/i.test(f.name))dir='@sleep';if(/\.dict$/i.test(f.name))dir='@dict';
 x.open('POST','/upload?'+q({pin:P,dir:dir,size:f.size}));x.upload.onprogress=function(ev){if(ev.lengthComputable)e.querySelector('i').style.width=(100*ev.loaded/ev.total)+'%'};
 x.onload=function(){e.querySelector('small').textContent=x.status==200?'sent':'failed';e.querySelector('i').style.width='100%';next()};
 x.onerror=function(){e.querySelector('small').textContent='failed';next()};var fd=new FormData();fd.append('file',f,f.name);x.send(fd);e.querySelector('small').textContent='sending'})()}
