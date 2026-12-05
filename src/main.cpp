@@ -29,6 +29,8 @@
 #include "BeamScreen.h"
 #include "Highlights.h"
 #include "Origami.h"
+#include "Keyboard.h"
+#include "SearchScreen.h"
 #include <SDCardManager.h>
 #include "PickScreen.h"
 #include "SettingsScreen.h"
@@ -79,7 +81,7 @@ inkpop::Light light;
 BatteryMonitor battery;
 inkpop::ReadingTracker tracker;  // reading time and pages for the open book
 
-enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam, BookActions, ConfirmDelete, Origami };
+enum class Screen : uint8_t { Home, Library, Reader, Notice, Stats, Chapters, Pick, Settings, Fold, Achievements, HighlightList, Beam, BookActions, ConfirmDelete, Origami, Search };
 Screen screen = Screen::Library;
 bool shadeOpen = false;  // the light shade is drawn over the current screen
 bool darkMode = false;   // white text on black, saved across sleep
@@ -1303,6 +1305,74 @@ void applyMenuHit(const inkpop::MenuTap& t) {
 }
 
 // Shows the book page after a jump (Go to, chapter, bookmark).
+// ------------------------------------------------------------- search
+
+void showPageAfterJump(bool ok);
+String searchQuery;
+std::vector<inkpop::EpubReader::SearchHit> searchHits;
+bool searchTyping = true;
+bool searchDone = false;  // a search has run
+int searchKey = 0;        // buttons-only: key with the focus
+int searchFirst = 0;      // first match on screen
+int searchSel = -1;       // buttons-only: match with the focus
+
+void showSearch() {
+  screen = Screen::Search;
+  inkpop::SearchView v{searchQuery.c_str(), searchTyping, buttonsOnly() ? searchKey : -1, &searchHits, searchFirst,
+                       buttonsOnly() ? searchSel : -1, searchDone};
+  inkpop::drawSearch(ui, v);
+  ui.present();
+}
+
+void openSearch() {
+  searchTyping = true;
+  searchKey = 0;
+  showSearch();
+}
+
+void leaveSearch() {
+  screen = Screen::Reader;
+  renderBook();
+  ui.present(true);
+}
+
+void searchProgress(int percent) { showBusy("Searching...", percent); }
+
+void runSearch() {
+  String q = searchQuery;
+  q.trim();
+  if (q.length() == 0) return;
+  searchHits = epub.search(q.c_str(), inkpop::kSearchMax, searchProgress);
+  searchTyping = false;
+  searchDone = true;
+  searchFirst = 0;
+  searchSel = searchHits.empty() ? -1 : 0;
+  showSearch();
+}
+
+void openSearchHit(int i) {
+  if (i < 0 || i >= static_cast<int>(searchHits.size())) return;
+  showPageAfterJump(epub.jumpTo(searchHits[i].pos));
+}
+
+// A key on the on-screen keyboard.
+void searchKeyPressed(char k) {
+  if (k == inkpop::kKeyCancel) {
+    leaveSearch();
+    return;
+  }
+  if (k == inkpop::kKeyDone) {
+    runSearch();
+    return;
+  }
+  if (k == inkpop::kKeyBackspace) {
+    if (searchQuery.length() > 0) searchQuery.remove(searchQuery.length() - 1);
+  } else if (searchQuery.length() < 40) {
+    searchQuery += k;
+  }
+  showSearch();
+}
+
 void showPageAfterJump(bool ok) {
   screen = Screen::Reader;
   if (!ok) Serial.println("[inkpop] jump failed");
@@ -1794,6 +1864,9 @@ void handleMenuTap(const inkpop::MenuTap& hit) {
     case MenuHit::Go:
       if (closeMenu(false)) showPageAfterJump(epub.jumpToPercent(menu.gotoPercent));
       break;
+    case MenuHit::Search:
+      if (closeMenu(false)) openSearch();
+      break;
     case MenuHit::Chapters:
       if (closeMenu(false)) {
         chapterSel = epub.currentToc() > 0 ? epub.currentToc() : 0;
@@ -2057,7 +2130,7 @@ void loop() {
     delay(10);
     return;
   }
-  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && screen != Screen::Origami && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
+  if (swiped && screen != Screen::Notice && screen != Screen::Stats && screen != Screen::Chapters && screen != Screen::Settings && screen != Screen::Fold && screen != Screen::Achievements && screen != Screen::HighlightList && screen != Screen::Beam && screen != Screen::BookActions && screen != Screen::ConfirmDelete && screen != Screen::Origami && screen != Screen::Search && hlStep == 0 && inkpop::isPullDown(swipeStart.y, swipeEnd.y, ui.height())) {
     showShade();
     delay(10);
     return;
@@ -2219,6 +2292,79 @@ void loop() {
         showHome();
       }
       break;
+
+    case Screen::Search: {
+      bool up = false, down = false, lk = false, rk = false;
+      if (buttonsOnly()) {
+        up = input.wasPressed(InputManager::BTN_UP);
+        down = input.wasPressed(InputManager::BTN_DOWN);
+        lk = input.wasPressed(InputManager::BTN_LEFT);
+        rk = input.wasPressed(InputManager::BTN_RIGHT);
+        if (device.swapButtons) {
+          std::swap(up, down);
+          std::swap(lk, rk);
+        }
+      }
+      const bool ok = buttonsOnly() ? input.wasPressed(InputManager::BTN_CONFIRM) : false;
+      inkpop::SearchView v{searchQuery.c_str(), searchTyping, -1, &searchHits, searchFirst, -1, searchDone};
+      if (searchTyping) {
+        if (tapped) {
+          const char k = inkpop::keyboardHit(ui, tap.x, tap.y);
+          if (k != 0) {
+            searchKeyPressed(k);
+          } else if (inkpop::searchHit(ui, v, tap.x, tap.y) == -3) {
+            leaveSearch();
+          }
+        } else if (home) {
+          leaveSearch();
+        } else if (lk || rk) {
+          searchKey = inkpop::keyboardMove(searchKey, rk ? 1 : -1, 0);
+          showSearch();
+        } else if (up || down) {
+          searchKey = inkpop::keyboardMove(searchKey, 0, down ? 1 : -1);
+          showSearch();
+        } else if (ok) {
+          searchKeyPressed(inkpop::keyboardKey(searchKey));
+        }
+        break;
+      }
+      // The list of matches.
+      const int rows = inkpop::searchRowsPerPage(ui);
+      const int n = static_cast<int>(searchHits.size());
+      if (tapped) {
+        const int hit = inkpop::searchHit(ui, v, tap.x, tap.y);
+        if (hit >= 0) {
+          openSearchHit(hit);
+        } else if (hit == -2) {
+          searchTyping = true;
+          showSearch();
+        } else if (hit == -3) {
+          leaveSearch();
+        }
+      } else if (home) {
+        leaveSearch();
+      } else if (swiped && swipeEnd.y < swipeStart.y - 60 && searchFirst + rows < n) {
+        searchFirst += rows;
+        showSearch();
+      } else if (swiped && swipeEnd.y > swipeStart.y + 60 && searchFirst > 0) {
+        searchFirst = searchFirst > rows ? searchFirst - rows : 0;
+        showSearch();
+      } else if (buttonsOnly() && (up || down || lk || rk) && n > 0) {
+        searchSel = (searchSel < 0 ? 0 : searchSel) + ((down || rk) ? 1 : -1);
+        if (searchSel < 0) searchSel = 0;
+        if (searchSel >= n) searchSel = n - 1;
+        searchFirst = searchSel / rows * rows;
+        showSearch();
+      } else if (ok || power) {
+        if (n > 0 && searchSel >= 0) {
+          openSearchHit(searchSel);
+        } else {
+          searchTyping = true;
+          showSearch();
+        }
+      }
+      break;
+    }
 
     case Screen::Origami: {
       const int n = inkpop::origamiCount();

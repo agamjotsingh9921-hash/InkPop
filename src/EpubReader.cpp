@@ -1156,6 +1156,27 @@ void foldText(const char* in, uint32_t len, String& out) {
 }
 }  // namespace
 
+// Book text uses curly quotes, dashes and ellipses that the screen font
+// for menus lacks; plain versions read the same.
+String plainPunctuation(const String& in) {
+  String out;
+  for (unsigned i = 0; i < in.length(); ++i) {
+    const uint8_t c = static_cast<uint8_t>(in[i]);
+    if (c == 0xE2 && i + 2 < in.length() && static_cast<uint8_t>(in[i + 1]) == 0x80) {
+      const uint8_t d = static_cast<uint8_t>(in[i + 2]);
+      const char* rep = d == 0x98 || d == 0x99 ? "'" : d == 0x9C || d == 0x9D ? "\"" : d == 0x93 || d == 0x94 ? "-"
+                        : d == 0xA6 ? "..." : nullptr;
+      if (rep != nullptr) {
+        out += rep;
+        i += 2;
+        continue;
+      }
+    }
+    out += static_cast<char>(c);
+  }
+  return out;
+}
+
 std::vector<EpubReader::SearchHit> EpubReader::search(const char* query, size_t max, SearchProgress progress) {
   std::vector<SearchHit> hits;
   String needle;
@@ -1210,7 +1231,8 @@ std::vector<EpubReader::SearchHit> EpubReader::search(const char* query, size_t 
         if (end > static_cast<int>(raw.length())) end = static_cast<int>(raw.length());
         while (start > 0 && (static_cast<uint8_t>(raw[start]) & 0xC0) == 0x80) --start;  // don't split a letter
         while (end < static_cast<int>(raw.length()) && (static_cast<uint8_t>(raw[end]) & 0xC0) == 0x80) ++end;
-        h.snippet = (start > 0 ? "..." : "") + raw.substring(start, end) + (end < static_cast<int>(raw.length()) ? "..." : "");
+        h.snippet = plainPunctuation((start > 0 ? "..." : "") + raw.substring(start, end) +
+                                     (end < static_cast<int>(raw.length()) ? "..." : ""));
         hits.push_back(h);
       }
       const int keepTail = static_cast<int>(needle.length()) - 1;
